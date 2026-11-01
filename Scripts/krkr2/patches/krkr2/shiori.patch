@@ -1992,7 +1992,7 @@ index 233fdd5..c3ea8de 100644
          return;
  
 diff --git a/cpp/core/visual/LoadTLG.cpp b/cpp/core/visual/LoadTLG.cpp
-index 7919e4e..e111dfa 100644
+index 7919e4e..a6b123b 100644
 --- a/cpp/core/visual/LoadTLG.cpp
 +++ b/cpp/core/visual/LoadTLG.cpp
 @@ -17,6 +17,7 @@
@@ -2003,7 +2003,7 @@ index 7919e4e..e111dfa 100644
  
  /*
          TLG5:
-@@ -35,6 +36,134 @@
+@@ -35,6 +36,197 @@
                  (in Japanese).
  */
  
@@ -2019,6 +2019,68 @@ index 7919e4e..e111dfa 100644
 +#include <thread>
 +#include <vector>
 +namespace {
++// TVPTLG5DecompressSlide with the output bounded: false when the data would write more than
++// outsize bytes (upstream's trusts the file and runs past its buffer). Same bytes otherwise.
++bool ShioriTLG5DecompressSlide(tjs_uint8 *out, size_t outsize, const tjs_uint8 *in, size_t insize,
++                               tjs_uint8 *text, tjs_int &r) {
++    const tjs_uint8 *const outlim = out + outsize, *const inlim = in + insize;
++    tjs_uint flags = 0;
++    while(in < inlim) {
++        if(((flags >>= 1) & 0x100) == 0) {
++            flags = *in++ | 0xff00;
++            if(flags == 0xff00 && r < (4096 - 8) && inlim - in > 8) { // copy 8byte
++                if(outlim - out < 8)
++                    return false;
++                memcpy(out, in, 8);
++                memcpy(&text[r], in, 8);
++                r += 8;
++                in += 8;
++                out += 8;
++                flags = 0;
++                continue;
++            }
++        }
++        if(flags & 1) {
++            if(inlim - in < 2)
++                return false;
++            tjs_uint mpos = in[0] | (in[1] & 0xf) << 8;
++            tjs_uint mlen = (in[1] >> 4) + 3;
++            in += 2;
++            if(mlen == 18) {
++                if(in >= inlim)
++                    return false;
++                mlen += *in++;
++            }
++            if(size_t(outlim - out) < mlen)
++                return false;
++            if((mpos + mlen) < 4096 && (r + mlen) < 4096) {
++                memcpy(out, &text[mpos], mlen);
++                memmove(&text[r], &text[mpos], mlen);
++                out += mlen;
++                r += mlen;
++                continue;
++            }
++            while(mlen--) {
++                *out++ = text[r++] = text[mpos++];
++                mpos &= 0xFFF;
++                r &= 0xFFF;
++            }
++        } else {
++            if(out >= outlim)
++                return false;
++            *out++ = text[r++] = *in++;
++            r &= 0xFFF;
++        }
++    }
++    return true;
++}
++
++// The header checked before anything is sized from it: no zero or negative dimensions, and
++// at most 2^26 pixels (256 MB decoded).
++bool ShioriTLGSizeOK(tjs_int width, tjs_int height) {
++    return width > 0 && height > 0 && tjs_int64(width) * height <= (tjs_int64(1) << 26);
++}
++
 +void ShioriLoadTLG5Pipelined(void *callbackdata, tTVPGraphicScanLineCallback scanlinecallback,
 +                             tTJSBinaryStream *src, tjs_int colors, tjs_int width, tjs_int height,
 +                             tjs_int blockheight, tjs_int blockcount) {
@@ -2053,17 +2115,18 @@ index 7919e4e..e111dfa 100644
 +                const tjs_uint32 size = tjs_uint32(data[pos + 1]) | tjs_uint32(data[pos + 2]) << 8 |
 +                    tjs_uint32(data[pos + 3]) << 16 | tjs_uint32(data[pos + 4]) << 24;
 +                pos += 5;
-+                if(pos + size > remain || (mark != 0 && size > block)) {
++                tjs_uint8 *dst = outbuf[c] + block * b;
++                bool ok = size <= remain - pos && (mark == 0 || size <= block);
++                if(ok && mark == 0)
++                    ok = ShioriTLG5DecompressSlide(dst, block, data.data() + pos, size, text, r);
++                else if(ok)
++                    memcpy(dst, data.data() + pos, size);
++                if(!ok) {
 +                    std::lock_guard<std::mutex> lock(mutex);
 +                    failed = true;
 +                    cond.notify_all();
 +                    return;
 +                }
-+                tjs_uint8 *dst = outbuf[c] + block * b;
-+                if(mark == 0)
-+                    r = TVPTLG5DecompressSlide(dst, data.data() + pos, tjs_int(size), text, r);
-+                else
-+                    memcpy(dst, data.data() + pos, size);
 +                pos += size;
 +            }
 +            std::lock_guard<std::mutex> lock(mutex);
@@ -2138,7 +2201,18 @@ index 7919e4e..e111dfa 100644
  //---------------------------------------------------------------------------
  // TLG5 loading handler
  //---------------------------------------------------------------------------
-@@ -68,6 +197,15 @@ void TVPLoadTLG5(void *formatdata, void *callbackdata,
+@@ -60,6 +252,10 @@ void TVPLoadTLG5(void *formatdata, void *callbackdata,
+     if(colors != 3 && colors != 4)
+         TVPThrowExceptionMessage(TVPTLGLoadError,
+                                  (const tjs_char *)TVPUnsupportedColorType);
++#ifdef SHIORIKRKR
++    if(!ShioriTLGSizeOK(width, height) || blockheight <= 0 || blockheight > height + 4)
++        TVPThrowExceptionMessage(TVPTLGLoadError, TJS_W("broken TLG5 header"));
++#endif
+ 
+     int blockcount = (int)((height - 1) / blockheight) + 1;
+ 
+@@ -68,6 +264,15 @@ void TVPLoadTLG5(void *formatdata, void *callbackdata,
  
      // decomperss
      sizecallback(callbackdata, width, height, colors == 3 ? gpfRGB : gpfRGBA);
@@ -2154,6 +2228,70 @@ index 7919e4e..e111dfa 100644
  
      tjs_uint8 *inbuf = nullptr;
      tjs_uint8 *outbuf[4];
+@@ -92,6 +297,17 @@ void TVPLoadTLG5(void *formatdata, void *callbackdata,
+                 src->ReadBuffer(mark, 1);
+                 tjs_int size;
+                 size = src->ReadI32LE();
++#ifdef SHIORIKRKR
++                // Within the buffers: inbuf and outbuf hold blockheight * width + 10 bytes.
++                if(size < 0 || size > blockheight * width + 10)
++                    TVPThrowExceptionMessage(TVPTLGLoadError, TJS_W("broken TLG5 data"));
++                if(mark[0] == 0) {
++                    src->ReadBuffer(inbuf, size);
++                    if(!ShioriTLG5DecompressSlide(outbuf[c], size_t(blockheight) * width + 10, inbuf,
++                                                  size_t(size), text, r))
++                        TVPThrowExceptionMessage(TVPTLGLoadError, TJS_W("broken TLG5 data"));
++                } else
++#endif
+                 if(mark[0] == 0) {
+                     // modified LZSS compressed data
+                     src->ReadBuffer(inbuf, size);
+@@ -243,6 +459,10 @@ void TVPLoadTLG6(void *formatdata, void *callbackdata,
+     tjs_int max_bit_length;
+ 
+     max_bit_length = src->ReadI32LE();
++#ifdef SHIORIKRKR
++    if(!ShioriTLGSizeOK(width, height) || max_bit_length < 0 || max_bit_length > (1 << 30))
++        TVPThrowExceptionMessage(TVPTLGLoadError, TJS_W("broken TLG6 header"));
++#endif
+ 
+     // set destination size
+     sizecallback(callbackdata, width, height, colors == 3 ? gpfRGB : gpfRGBA);
+@@ -290,11 +510,22 @@ void TVPLoadTLG6(void *formatdata, void *callbackdata,
+         // TLG5.
+         {
+             tjs_int inbuf_size = src->ReadI32LE();
++#ifdef SHIORIKRKR
++            if(inbuf_size < 0 || inbuf_size > (1 << 28))
++                TVPThrowExceptionMessage(TVPTLGLoadError, TJS_W("broken TLG6 data"));
++#endif
+             tjs_uint8 *inbuf = (tjs_uint8 *)TJSAlignedAlloc(inbuf_size + 16, 4);
+             try {
+                 src->ReadBuffer(inbuf, inbuf_size);
++#ifdef SHIORIKRKR
++                tjs_int r = 0;
++                if(!ShioriTLG5DecompressSlide(filter_types, size_t(x_block_count) * y_block_count + 16,
++                                              inbuf, size_t(inbuf_size), LZSS_text, r))
++                    TVPThrowExceptionMessage(TVPTLGLoadError, TJS_W("broken TLG6 data"));
++#else
+                 TVPTLG5DecompressSlide(filter_types, inbuf, inbuf_size,
+                                        LZSS_text, 0);
++#endif
+             } catch(...) {
+                 TJSAlignedDealloc(inbuf);
+                 throw;
+@@ -324,6 +555,11 @@ void TVPLoadTLG6(void *formatdata, void *callbackdata,
+                 tjs_int byte_length = bit_length / 8;
+                 if(bit_length % 8)
+                     byte_length++;
++#ifdef SHIORIKRKR
++                // bit_pool holds max_bit_length / 8 + 5 bytes.
++                if(byte_length > max_bit_length / 8 + 5)
++                    TVPThrowExceptionMessage(TVPTLGLoadError, TJS_W("broken TLG6 data"));
++#endif
+ 
+                 // read source from input
+                 src->ReadBuffer(bit_pool, byte_length);
 diff --git a/cpp/core/visual/RenderManager.cpp b/cpp/core/visual/RenderManager.cpp
 index 5feb515..085f59b 100644
 --- a/cpp/core/visual/RenderManager.cpp
