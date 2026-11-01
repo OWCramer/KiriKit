@@ -27,6 +27,7 @@
 #include <chrono>
 #include <cstring>
 #include <map>
+#include <new>
 #include <string>
 #include <vector>
 
@@ -95,6 +96,7 @@ public:
             // PSB under zlib: packed length, inflated length, reserved, stream.
             const uint32_t packed = u32(4), size = u32(8);
             if (16 + uint64_t(packed) > b_.size()) return fail(error, "psz truncated");
+            if (size > kMaxInflated) return fail(error, "psz too large");
             std::vector<uint8_t> out(size);
             uLongf length = size;
             if (uncompress(out.data(), &length, b_.data() + 16, packed) != Z_OK) return fail(error, "psz inflate");
@@ -154,6 +156,11 @@ private:
         return v;
     }
 
+    // Wrap-safe: whether [start, start + length) lies inside the file.
+    bool inside(uint64_t start, uint64_t length) const {
+        return start <= b_.size() && length <= b_.size() - start;
+    }
+
     bool integers(size_t &p, std::vector<uint64_t> &out) const {
         if (p >= b_.size()) return false;
         const int countSize = int(b_[p]) - 0xC;
@@ -164,7 +171,7 @@ private:
         const int width = int(b_[widthAt]) - 0xC;
         if (width < 1 || width > 8) return false;
         const size_t start = widthAt + 1;
-        if (start + count * width > b_.size()) return false;
+        if (start > b_.size() || count > (b_.size() - start) / size_t(width)) return false;
         out.resize(size_t(count));
         for (uint64_t i = 0; i < count; ++i) out[size_t(i)] = uint(start + i * width, width);
         p = start + count * width;
@@ -201,24 +208,26 @@ private:
 
     ttstr decodeString(uint64_t index) const {
         if (index >= stringOffsets_.size()) return ttstr();
-        const size_t start = stringData_ + stringOffsets_[size_t(index)];
+        const uint64_t offset = stringOffsets_[size_t(index)];
+        if (!inside(stringData_, offset)) return ttstr();
+        const size_t start = stringData_ + size_t(offset);
         size_t end = start;
         while (end < b_.size() && b_[end]) ++end;
-        return ttstr(std::string(reinterpret_cast<const char *>(b_.data()) + std::min(start, b_.size()),
-                                 end > start ? end - start : 0)
-                         .c_str());
+        return ttstr(std::string(reinterpret_cast<const char *>(b_.data()) + start, end - start).c_str());
     }
 
     tTJSVariant resource(uint64_t index) const {
         if (index >= chunkOffsets_.size() || index >= chunkLengths_.size()) return tTJSVariant();
-        const size_t start = chunkData_ + chunkOffsets_[size_t(index)];
-        const size_t length = chunkLengths_[size_t(index)];
-        if (start + length > b_.size()) return tTJSVariant();
-        return tTJSVariant(b_.data() + start, tjs_uint(length));
+        const uint64_t offset = chunkOffsets_[size_t(index)], length = chunkLengths_[size_t(index)];
+        if (!inside(chunkData_, offset) || !inside(chunkData_ + offset, length) || length > 0xFFFFFFFFu)
+            return tTJSVariant();
+        return tTJSVariant(b_.data() + chunkData_ + offset, tjs_uint(length));
     }
 
     bool value(size_t p, tTJSVariant &out, int depth) {
-        if (p >= b_.size() || depth > 256) {
+        // Arrays and dictionaries may share children, so a small file can name an exponential
+        // number of values; the budget stops that.
+        if (p >= b_.size() || depth > 256 || ++values_ > kMaxValues) {
             failedAt_ = p;
             return false;
         }
@@ -306,10 +315,13 @@ private:
         return false;
     }
 
+    static constexpr uint32_t kMaxInflated = 256u << 20;
+    static constexpr size_t kMaxValues = size_t(1) << 24;
+
     std::vector<uint8_t> b_;
     std::vector<std::string> names_;
     std::vector<uint64_t> stringOffsets_, chunkOffsets_, chunkLengths_;
-    size_t stringData_ = 0, chunkData_ = 0, failedAt_ = 0;
+    size_t stringData_ = 0, chunkData_ = 0, failedAt_ = 0, values_ = 0;
 };
 
 } // namespace
@@ -361,7 +373,14 @@ public:
         PSBReader reader(std::move(bytes));
         std::string error;
         tTJSVariant root;
-        if (!reader.parse(root, error))
+        bool parsed;
+        try {
+            parsed = reader.parse(root, error);
+        } catch (const std::bad_alloc &) {
+            parsed = false;
+            error = "out of memory";
+        }
+        if (!parsed)
             TVPThrowExceptionMessage((ttstr(TJS_W("PSBFile: ")) + name + TJS_W(": ") + ttstr(error.c_str())).c_str());
         root_ = root;
         if (source.Type() != tvtOctet) lend(name);
