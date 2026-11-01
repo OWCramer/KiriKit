@@ -552,7 +552,9 @@ static bool composeMovie(shiorikrkr_frame_t *frame, iTVPTexture2D *texture) {
     static uint64_t composedGame = 0, composedMovie = 0, serial = 0;
     std::lock_guard<std::mutex> lock(shiorikrkr::movieOverlayLock());
     const shiorikrkr::MovieOverlayFrame *movie = shiorikrkr::movieOverlay();
-    if (!movie || !movie->visible || movie->rgba.empty()) return false;
+    if (!movie || !movie->visible || movie->width <= 0 || movie->height <= 0 ||
+        movie->rgba.size() < size_t(movie->width) * movie->height * 4)
+        return false;
     const int w = frame->width, h = frame->height, pitch = w * 4;
     if (frame->serial != composedGame || movie->serial != composedMovie || composed.size() != size_t(pitch) * h) {
         composedGame = frame->serial;
@@ -560,14 +562,15 @@ static bool composeMovie(shiorikrkr_frame_t *frame, iTVPTexture2D *texture) {
         composed.resize(size_t(pitch) * h);
         for (int y = 0; y < h; ++y)
             memcpy(&composed[size_t(y) * pitch], texture->GetScanLineForRead(y), size_t(pitch));
-        int l = movie->left, t = movie->top, r = movie->right, b = movie->bottom;
+        // The rectangle is the game's (any integers): 64-bit sums, source pixels clamped.
+        int64_t l = movie->left, t = movie->top, r = movie->right, b = movie->bottom;
         if (r <= l || b <= t) l = 0, t = 0, r = w, b = h;
-        for (int y = std::max(t, 0); y < std::min(b, h); ++y) {
-            const int sy = (y - t) * movie->height / (b - t);
+        for (int64_t y = std::max<int64_t>(t, 0); y < std::min<int64_t>(b, h); ++y) {
+            const int64_t sy = std::min<int64_t>((y - t) * movie->height / (b - t), movie->height - 1);
             uint8_t *row = &composed[size_t(y) * pitch];
             const uint8_t *source = &movie->rgba[size_t(sy) * movie->width * 4];
-            for (int x = std::max(l, 0); x < std::min(r, w); ++x) {
-                const int sx = (x - l) * movie->width / (r - l);
+            for (int64_t x = std::max<int64_t>(l, 0); x < std::min<int64_t>(r, w); ++x) {
+                const int64_t sx = std::min<int64_t>((x - l) * movie->width / (r - l), movie->width - 1);
                 memcpy(row + x * 4, source + sx * 4, 4);
             }
         }

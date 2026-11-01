@@ -146,6 +146,13 @@ public:
         format_ = avformat_alloc_context();
         format_->pb = io_;
         format_->flags |= AVFMT_FLAG_CUSTOM_IO;
+        // Only the containers KiriKiri movies come in (the FFmpeg build has no others either),
+        // and no opening of further files or URLs a container might name.
+        format_->format_whitelist = av_strdup("asf,mpeg,mpegvideo");
+        format_->protocol_whitelist = av_strdup("none");
+        format_->io_open = [](AVFormatContext *, AVIOContext **, const char *, int, AVDictionary **) {
+            return AVERROR(EPERM);
+        };
         if (avformat_open_input(&format_, name_.c_str(), nullptr, nullptr) < 0) {
             format_ = nullptr;
             return fail("couldn't read the movie's container");
@@ -157,6 +164,7 @@ public:
         if (audioIndex_ >= 0 && !(sound_ = openCodec(audioIndex_))) audioIndex_ = -1;
         width_ = video_->width;
         height_ = video_->height;
+        if (width_ <= 0 || height_ <= 0 || width_ > 8192 || height_ > 8192) return fail("unsupported picture size");
         const AVRational rate = format_->streams[videoIndex_]->avg_frame_rate;
         fps_ = rate.num > 0 && rate.den > 0 ? av_q2d(rate) : 30.0;
         durationMs_ = format_->duration > 0 ? format_->duration / 1000 : 0;
@@ -514,7 +522,10 @@ private:
     void receiveVideo(AVFrame *frame) {
         while (avcodec_receive_frame(video_, frame) >= 0) {
             const int64_t ms = frameMs(frame, videoIndex_);
-            if (ms + 1 < skipBeforeMs_ || frame->format != AV_PIX_FMT_YUV420P) {
+            // Frames of another size than the stream's (a change mid-stream) are dropped: the
+            // layer copy and the host's overlay read them at the stream's size.
+            if (ms + 1 < skipBeforeMs_ || frame->format != AV_PIX_FMT_YUV420P || frame->width != width_ ||
+                frame->height != height_) {
                 av_frame_unref(frame);
                 continue;
             }
