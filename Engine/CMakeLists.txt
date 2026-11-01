@@ -190,7 +190,7 @@ set_source_files_properties(${SHIORI_ENVIRON_SOURCES} "${HERE}/shiorikrkr_host.m
 target_include_directories(ShioriKrkr PRIVATE
     "${HERE}/compat" "${HERE}/compat/plugins"
     "${HERE}/environ"
-    "${HERE}/../Sources/CShioriKrkr/include"
+    "${HERE}/../Sources/CKiriKit/include"
     "${GEN}"
     "${CORE}" "${CORE}/common" "${CORE}/tjs2"
     "${CORE}/base" "${CORE}/base/impl"
@@ -248,7 +248,7 @@ else()
         "-framework AVFoundation" "-framework ImageIO" "-framework VideoToolbox" "-framework CoreMedia"
         "-framework CoreVideo" "-framework Security")
     add_executable(shiorikrkr-harness "${HERE}/harness/main.mm")
-    target_include_directories(shiorikrkr-harness PRIVATE "${HERE}/../Sources/CShioriKrkr/include")
+    target_include_directories(shiorikrkr-harness PRIVATE "${HERE}/../Sources/CKiriKit/include")
     target_compile_options(shiorikrkr-harness PRIVATE -fobjc-arc)
     target_link_libraries(shiorikrkr-harness PRIVATE ShioriKrkr "-framework Foundation" "-framework AppKit"
         "-framework Metal" "-framework QuartzCore" "-framework ImageIO" "-framework CoreGraphics")
