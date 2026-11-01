@@ -9,6 +9,9 @@ enum LZ4Frame {
         let description: String
     }
 
+    /// The most a model unpacks to: past any real one, short of exhausting memory.
+    static let maximumSize = 256 << 20
+
     static func isFrame(_ b: [UInt8]) -> Bool {
         b.count >= 7 && b[0] == 0x04 && b[1] == 0x22 && b[2] == 0x4D && b[3] == 0x18
     }
@@ -39,6 +42,7 @@ enum LZ4Frame {
                 let size = word & 0x7FFF_FFFF
                 guard p + size <= b.count else { throw Failure(description: "LZ4: truncated block") }
                 if word & 0x8000_0000 != 0 {
+                    guard size <= maximumSize - out.count else { throw Failure(description: "LZ4: too large") }
                     out.append(contentsOf: b[p..<(p + size)])
                 } else {
                     try block(b, p, p + size, into: &out)
@@ -61,6 +65,7 @@ enum LZ4Frame {
                 while p < end { let x = Int(b[p]); p += 1; literals += x; if x != 255 { break } }
             }
             guard p + literals <= end else { throw Failure(description: "LZ4: bad literals") }
+            guard literals <= maximumSize - out.count else { throw Failure(description: "LZ4: too large") }
             out.append(contentsOf: b[p..<(p + literals)])
             p += literals
             if p >= end { break } // the last sequence has no match
@@ -72,6 +77,7 @@ enum LZ4Frame {
             }
             length += 4
             guard offset > 0, offset <= out.count else { throw Failure(description: "LZ4: bad match") }
+            guard length <= maximumSize - out.count else { throw Failure(description: "LZ4: too large") }
             // Byte by byte: appending a slice of the output to itself would copy all of it
             // first (a copy per match; NEKOPARA Extra's models took a minute to load).
             let from = out.count - offset

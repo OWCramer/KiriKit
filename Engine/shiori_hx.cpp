@@ -9,8 +9,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstring>
 #include <memory>
+#include <new>
 #include <set>
 #include <zlib.h>
 
@@ -82,7 +84,11 @@ std::vector<uint8_t> chacha(const HxIndexKey &key, const uint8_t *data, size_t s
     return out;
 }
 
+// An index past this (far larger than any real one) is refused rather than inflated.
+constexpr size_t kMaxIndex = size_t(256) << 20;
+
 bool inflateAll(const uint8_t *data, size_t size, std::vector<uint8_t> &out) {
+    if (size > UINT32_MAX) return false;
     z_stream z{};
     if (inflateInit(&z) != Z_OK) return false;
     z.next_in = const_cast<Bytef *>(data);
@@ -99,6 +105,10 @@ bool inflateAll(const uint8_t *data, size_t size, std::vector<uint8_t> &out) {
             return false;
         }
         out.insert(out.end(), chunk, chunk + (sizeof chunk - z.avail_out));
+        if (out.size() > kMaxIndex) {
+            inflateEnd(&z);
+            return false;
+        }
     } while (status != Z_STREAM_END && (z.avail_in > 0 || z.avail_out == 0));
     inflateEnd(&z);
     return status == Z_STREAM_END;
@@ -163,13 +173,16 @@ struct Reader {
             const int32_t n = i32();
             if (n < 0 || size_t(n) > size - at) return fail = true, false;
             node.kind = type == 0x81 ? Node::Array : Node::Dictionary;
-            node.items.resize(size_t(n));
-            for (auto &item : node.items) {
+            // Grown as items are read: a count alone doesn't allocate (a node is far larger
+            // than the byte each item needs at least).
+            node.items.reserve(std::min<size_t>(size_t(n), 4096));
+            for (int32_t i = 0; i < n; ++i) {
                 if (type == 0xC1) {
                     const int32_t length = i32();
                     if (length < 0 || !skip(size_t(length) * 2)) return false;
                 }
-                if (!read(item, depth + 1)) return false;
+                node.items.emplace_back();
+                if (!read(node.items.back(), depth + 1)) return false;
             }
             return true;
         }
@@ -277,10 +290,14 @@ bool hxReadIndex(const HxScheme &scheme, const std::string &archiveName, const u
         id.insert(id.end(), key->key2.begin(), key->key2.end());
         if (!tried.insert(id).second) continue;
         // 16 bytes before the encrypted part; 4 more before the zlib stream.
-        const std::vector<uint8_t> plain = chacha(*key, blob + 16, size - 16);
-        std::vector<uint8_t> tree;
-        if (plain.size() > 4 && inflateAll(plain.data() + 4, plain.size() - 4, tree) && parseIndex(scheme, tree, out))
-            return true;
+        try {
+            const std::vector<uint8_t> plain = chacha(*key, blob + 16, size - 16);
+            std::vector<uint8_t> tree;
+            if (plain.size() > 4 && inflateAll(plain.data() + 4, plain.size() - 4, tree) && parseIndex(scheme, tree, out))
+                return true;
+        } catch (const std::bad_alloc &) {
+            return error = "Hx index of " + archiveName + " too large", false;
+        }
     }
     error = "no Hx index key opens " + archiveName;
     return false;

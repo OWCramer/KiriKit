@@ -330,6 +330,8 @@ class ShioriD3DAdaptor {
 public:
     ShioriD3DAdaptor(iTJSDispatch2 *, tjs_int width, tjs_int height, tjs_int left, tjs_int top)
         : width_(std::max<tjs_int>(width, 0)), height_(std::max<tjs_int>(height, 0)) {
+        // Past any real screen, refused rather than allocated.
+        if (width_ > 16384 || height_ > 16384) TVPThrowExceptionMessage(TJS_W("D3DAdaptor: size too large"));
         if (width_ && height_ && drawsOnGPU())
             texture_ = TVPGetRenderManager()->CreateTexture2D(nullptr, 0, width_, height_, TVPTextureFormat::RGBA);
         else

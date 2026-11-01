@@ -24,6 +24,7 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <new>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -203,8 +204,11 @@ void decrypt(Bytes &payload, uint32_t seed, const Bytes &iv) {
     }
 }
 
+// The most a pack unpacks to: far past any real one, short of exhausting memory.
+constexpr size_t kMaxUnpacked = size_t(256) << 20;
+
 // One LZ4 block (the public block format), appended to out; matches may reach back into
-// what out already holds.
+// what out already holds. False past kMaxUnpacked.
 bool lz4Block(const uint8_t *p, size_t n, Bytes &out) {
     size_t i = 0;
     while (i < n) {
@@ -212,7 +216,7 @@ bool lz4Block(const uint8_t *p, size_t n, Bytes &out) {
         size_t literals = token >> 4;
         if (literals == 15)
             for (uint8_t x = 255; x == 255 && i < n;) literals += (x = p[i++]);
-        if (literals > n - i) return false;
+        if (literals > n - i || literals > kMaxUnpacked - out.size()) return false;
         out.insert(out.end(), p + i, p + i + literals);
         i += literals;
         if (i >= n) break;
@@ -223,7 +227,7 @@ bool lz4Block(const uint8_t *p, size_t n, Bytes &out) {
         if (length == 15)
             for (uint8_t x = 255; x == 255 && i < n;) length += (x = p[i++]);
         length += 4;
-        if (offset == 0 || offset > out.size()) return false;
+        if (offset == 0 || offset > out.size() || length > kMaxUnpacked - out.size()) return false;
         const size_t from = out.size() - offset;
         for (size_t k = 0; k < length; ++k) out.push_back(out[from + k]);
     }
@@ -416,6 +420,8 @@ static tjs_error ShioriLoadDataPack(tTJSVariant *result, tjs_int count, tTJSVari
         if (!decodePack(bytes, outerIV, value)) TVPThrowExceptionMessage((ttstr(TJS_W("not a data pack: ")) + name).c_str());
     } catch (const std::runtime_error &e) {
         TVPThrowExceptionMessage((ttstr(e.what()) + ttstr(TJS_W(": ")) + name).c_str());
+    } catch (const std::bad_alloc &) {
+        TVPThrowExceptionMessage((ttstr(TJS_W("data pack: out of memory: ")) + name).c_str());
     }
     if (result) *result = value;
     return TJS_S_OK;

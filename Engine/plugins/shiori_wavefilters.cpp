@@ -308,7 +308,8 @@ private:
             else if (Type == "BandShelf") Filter.sections.push_back(rbjPeak(fs, f, param(1), 1 / std::max(0.01, param(2))));
             else if (Type == "AllPass") Filter.sections.push_back(rbjAllPass(fs, f, std::max(0.01, param(1))));
         } else {
-            const int order = int(std::lround(param(0)));
+            // The order as butterworth takes it (1 to 50); a script's number may be anything.
+            const int order = int(std::lround(std::max(1.0, std::min(param(0), 50.0))));
             const double f = clampFrequency(param(1), fs);
             if (Type == "LowPass") butterworth(Filter.sections, fs, f, order, false);
             else if (Type == "HighPass") butterworth(Filter.sections, fs, f, order, true);
@@ -361,10 +362,11 @@ public:
 private:
     void init(tjs_int n, tTJSVariant **p) {
         auto arg = [&](int i, double fallback) { return i < n && p[i]->Type() != tvtVoid ? double(*p[i]) : fallback; };
-        DelayMs = std::max(1.0, arg(0, 300));
+        // Up to ten seconds of delay and a minute of tail: the line is allocated from them.
+        DelayMs = std::max(1.0, std::min(arg(0, 300), 10000.0));
         Feedback = std::max(0.0, std::min(arg(1, 0.3), 0.95));
         Wet = std::max(0.0, std::min(arg(2, 0.3), 1.0));
-        TailMs = std::max(0.0, arg(3, DelayMs));
+        TailMs = std::max(0.0, std::min(arg(3, DelayMs), 60000.0));
     }
     void prepare(int rate, int channels) override {
         Rate = rate > 0 ? rate : 44100;
