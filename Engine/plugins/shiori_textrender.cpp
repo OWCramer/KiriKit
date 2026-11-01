@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <map>
 #include <string>
 #include <vector>
@@ -628,10 +629,7 @@ private:
             rubyText_.clear();
             rubyCharIndex_ = pending_.size();
         }
-        if (rubySpan_ > 0) {
-            rubySpanChars_.push_back(pending_.size());
-            if (--rubySpan_ == 0) layoutRuby();
-        }
+        const bool spanned = rubySpan_ > 0;
 
         if (pendingIndent_) {
             indent_ = x_;
@@ -654,6 +652,11 @@ private:
         lineHeight_ = std::max<double>(lineHeight_, c.size);
         x_ += advance;
         pending_.push_back(c);
+        // Laid out once the last character it spans is in the line (indices into pending_).
+        if (spanned) {
+            rubySpanChars_.push_back(pending_.size() - 1);
+            if (--rubySpan_ == 0) layoutRuby();
+        }
 
         if (autoIndent_ && isIn(begin_, c.text)) indent_ = x_;
         if (isIn(end_, c.text)) indent_ = 0;
@@ -673,7 +676,8 @@ private:
         Char &first = pending_[rubyCharIndex_];
         Ruby &r = first.ruby.back();
         double span = 0;
-        for (size_t k : rubySpanChars_) span += pending_[k].cw;
+        for (size_t k : rubySpanChars_)
+            if (k < pending_.size()) span += pending_[k].cw;
         const double width = textWidth(r.text, r.size);
         // Centred over the base characters, from the first one's position.
         r.x = (span - width) / 2;
@@ -700,19 +704,34 @@ private:
             if (k > 0) keep = k;
         }
         if (keep == 0) keep = pending_.size(); // nothing can move: break here
+        const size_t lineEnd = pending_.size(); // c's index, were it to stay
         std::vector<Char> carry(pending_.begin() + keep, pending_.end());
         pending_.erase(pending_.begin() + keep, pending_.end());
         // Trailing spaces don't count at a soft break.
         flushLine();
         breakLine();
-        for (Char &m : carry) {
+        // A ruby still being spanned follows its characters to their new places; ones left on
+        // the line before are done with.
+        std::vector<size_t> moved(carry.size(), SIZE_MAX);
+        for (size_t i = 0; i < carry.size(); ++i) {
+            Char &m = carry[i];
             if (m.text == u" " && pending_.empty() && wordBreak_) continue;
+            moved[i] = pending_.size();
             m.x = x_;
             x_ += m.cw + state_.pitch;
             lineHeight_ = std::max<double>(lineHeight_, m.size);
             m.line = line_;
             pending_.push_back(m);
         }
+        auto remap = [&](size_t k) {
+            if (k == lineEnd) return pending_.size();
+            return k >= keep && k - keep < moved.size() ? moved[k - keep] : SIZE_MAX;
+        };
+        rubyCharIndex_ = remap(rubyCharIndex_);
+        std::vector<size_t> spanChars;
+        for (size_t k : rubySpanChars_)
+            if (remap(k) != SIZE_MAX) spanChars.push_back(remap(k));
+        rubySpanChars_.swap(spanChars);
         if (wordBreak_ && c.text == u" " && pending_.empty()) c.cw = c.cw; // a space may lead; kept simple
     }
 
