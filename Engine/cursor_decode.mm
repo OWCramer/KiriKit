@@ -24,6 +24,13 @@ bool decodePNG(const uint8_t *data, size_t size, DecodedCursor &out) {
     bool ok = false;
     if (image) {
         const size_t w = CGImageGetWidth(image), h = CGImageGetHeight(image);
+        // No cursor is larger (as for DIB entries below); a bigger one isn't allocated.
+        if (w == 0 || h == 0 || w > 1024 || h > 1024) {
+            CGImageRelease(image);
+            if (source) CFRelease(source);
+            if (cfData) CFRelease(cfData);
+            return false;
+        }
         out.rgba.assign(w * h * 4, 0);
         CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
         CGContextRef context = CGBitmapContextCreate(out.rgba.data(), w, h, 8, w * 4, space,
@@ -58,14 +65,19 @@ bool decodeDIB(const uint8_t *data, size_t size, DecodedCursor &out) {
     const uint32_t compression = u32(data + 16);
     uint32_t paletteCount = u32(data + 32);
     if (width <= 0 || height <= 0 || width > 1024 || height > 1024 || compression != 0) return false;
+    if (bpp != 1 && bpp != 4 && bpp != 8 && bpp != 24 && bpp != 32) return false;
     if (bpp <= 8 && paletteCount == 0) paletteCount = 1u << bpp;
+    if (bpp <= 8 && paletteCount > (1u << bpp)) return false;
     if (bpp > 8) paletteCount = 0;
-    const uint8_t *palette = data + headerSize;
-    const uint8_t *pixels = palette + paletteCount * 4;
+    // Every part inside the entry, checked by offset before any pointer is formed.
     const size_t xorStride = size_t((width * bpp + 31) / 32) * 4;
     const size_t andStride = size_t((width + 31) / 32) * 4;
-    const uint8_t *mask = pixels + xorStride * height;
-    if (size_t(mask + andStride * height - data) > size) return false;
+    const size_t pixelsAt = size_t(headerSize) + size_t(paletteCount) * 4;
+    const size_t maskAt = pixelsAt + xorStride * height;
+    if (headerSize > size || pixelsAt > size || maskAt > size || andStride * height > size - maskAt) return false;
+    const uint8_t *palette = data + headerSize;
+    const uint8_t *pixels = data + pixelsAt;
+    const uint8_t *mask = data + maskAt;
 
     out.width = width;
     out.height = height;
