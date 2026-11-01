@@ -182,8 +182,11 @@ if(IOS)
 else()
     target_compile_definitions(ShioriKrkr PRIVATE SHIORIKRKR_MACOS=1 MACOS=1)
 endif()
-# Upstream code is written for warnings-off builds; keep the log readable.
-target_compile_options(ShioriKrkr PRIVATE -w)
+# Upstream code is written for warnings-off builds; keep the log readable. Shiori's own
+# sources keep the compiler's warnings.
+set_property(SOURCE ${PARSERS} ${TJS2_SOURCES} ${BASE_SOURCES} ${VISUAL_SOURCES} ${SOUND_SOURCES}
+    ${UTILS_SOURCES} ${OTHER_CORE_SOURCES} ${KRKR2_PLUGIN_SOURCES} ${PLUGIN_SOURCES}
+    APPEND PROPERTY COMPILE_OPTIONS -w)
 set_source_files_properties(${SHIORI_ENVIRON_SOURCES} "${HERE}/shiorikrkr_host.mm" "${HERE}/cursor_decode.mm"
     "${HERE}/render/shiori_metal_render.mm" PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 
@@ -191,7 +194,10 @@ target_include_directories(ShioriKrkr PRIVATE
     "${HERE}/compat" "${HERE}/compat/plugins"
     "${HERE}/environ"
     "${HERE}/../Sources/CKiriKit/include"
-    "${GEN}"
+    "${GEN}")
+# krkr2's headers as system headers: Shiori's sources include them, and their warnings are
+# upstream's (same order as before, after the folders above).
+target_include_directories(ShioriKrkr SYSTEM PRIVATE
     "${CORE}" "${CORE}/common" "${CORE}/tjs2"
     "${CORE}/base" "${CORE}/base/impl"
     "${CORE}/environ" "${CORE}/environ/win32"
