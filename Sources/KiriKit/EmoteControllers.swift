@@ -61,8 +61,11 @@ struct EmoteControllers {
                 var eye = Eye(label: label)
                 eye.closed = e["endFrame"]?.number ?? eye.closed
                 eye.frames = max(2, e["blinkFrameCount"]?.number ?? eye.frames)
-                eye.intervalMin = e["blinkIntervalMin"]?.number ?? eye.intervalMin
-                eye.intervalMax = max(eye.intervalMin, e["blinkIntervalMax"]?.number ?? eye.intervalMax)
+                // Finite and in order: Double.random(in:) traps on anything else.
+                let low = e["blinkIntervalMin"]?.number ?? eye.intervalMin
+                let high = e["blinkIntervalMax"]?.number ?? eye.intervalMax
+                eye.intervalMin = low.isFinite ? min(max(0, low), 1e6) : 30
+                eye.intervalMax = high.isFinite ? min(max(eye.intervalMin, high), 1e6) : eye.intervalMin
                 eye.openFrom = e["beginFrame"]?.number ?? 0
                 if let first = e["edge"]?.list?.first?.numbers?.first { eye.openFrom = first }
                 if !eyes.contains(where: { $0.label == label }) { eyes.append(eye) }
@@ -112,7 +115,7 @@ struct EmoteControllers {
     mutating func step(frames dt: Double, pose: [String: Double], place: (Double, Double),
                        scales: (mesh: Double, bust: Double, hair: Double, parts: Double)) {
         self.scales = scales
-        guard dt > 0 else { return }
+        guard dt > 0, dt.isFinite else { return }
         for i in eyes.indices {
             if eyeStates[i].phase >= 0 {
                 eyeStates[i].phase += dt
@@ -137,7 +140,8 @@ struct EmoteControllers {
         let bodyX = value(pose, "body_LR"), bodyY = value(pose, "body_UD")
         let headX = value(pose, "head_LR"), headY = value(pose, "head_UD")
         let moveX = value(pose, "move_LR") + place.0, moveY = value(pose, "move_UD") + place.1
-        let steps = max(1, Int(dt.rounded(.up)))
+        // A step a frame, up to ten seconds' worth (a longer gap takes longer steps).
+        let steps = max(1, Int(min(dt, 600).rounded(.up)))
         let h = dt / Double(steps)
         for i in springs.indices {
             let spring = springs[i]

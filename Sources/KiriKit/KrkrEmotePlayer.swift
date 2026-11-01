@@ -251,7 +251,7 @@ public final class KrkrEmotePlayer {
     public var playingLabels: [String] { timelines.filter(\.playing).map(\.label) }
     public func playingFlags(_ index: Int) -> Int {
         let playing = timelines.filter(\.playing)
-        return index < playing.count ? playing[index].flags : 0
+        return index >= 0 && index < playing.count ? playing[index].flags : 0
     }
 
     /// Whether anything is still moving towards an end: a timeline that ends, a variable,
@@ -280,7 +280,7 @@ public final class KrkrEmotePlayer {
 
     /// Moves time on by `frames`.
     public func progress(_ frames: Double) {
-        guard frames > 0 else { return }
+        guard frames > 0, frames.isFinite else { return }
         clock += frames
         for (k, m) in moving where m.done(at: clock) { variables[k] = m.to; moving[k] = nil }
         for a in [\KrkrEmotePlayer.coordX, \.coordY, \.rotation, \.scale, \.red, \.green, \.blue, \.alpha] { self[keyPath: a].settle(clock) }
@@ -294,7 +294,9 @@ public final class KrkrEmotePlayer {
             t.time += frames
             if t.length > 0, t.time >= t.length {
                 if let start = t.loopStart, t.length > start {
-                    while t.time >= t.length { t.time -= t.length - start }
+                    // Back into the loop by the remainder: subtracting the span until it fits
+                    // never ends when the span is tiny beside the time.
+                    t.time = start + (t.time - start).truncatingRemainder(dividingBy: t.length - start)
                 } else {
                     t.time = t.length
                     t.playing = false

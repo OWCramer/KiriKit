@@ -108,7 +108,8 @@ public final class KrkrEmoteHost {
             let p = Unmanaged<KrkrEmotePlayer>.fromOpaque(player).takeUnretainedValue()
             let m = (0..<6).map { transform[$0] }
             guard let r = host.draw(p, into: rgba, width: Int(width), height: Int(height), pitch: Int(pitch), transform: m) else { return 0 }
-            bounds[0] = Int32(r.0); bounds[1] = Int32(r.1); bounds[2] = Int32(r.2); bounds[3] = Int32(r.3)
+            bounds[0] = Int32(clamping: r.0); bounds[1] = Int32(clamping: r.1)
+            bounds[2] = Int32(clamping: r.2); bounds[3] = Int32(clamping: r.3)
             return 1
         }
         return t
@@ -155,6 +156,12 @@ public final class KrkrEmoteHost {
 
     // MARK: Commands
 
+    /// A game's number as an integer: Int(Double) traps on NaN, infinities and values out of
+    /// range, and the numbers come from scripts.
+    static func integer(_ v: Double) -> Int {
+        v.isFinite ? Int(max(-9.0e15, min(v, 9.0e15))) : 0
+    }
+
     static func command(_ p: KrkrEmotePlayer, _ verb: String, _ label: String, _ n: [Double]) {
         func at(_ i: Int, _ fallback: Double = 0) -> Double { i < n.count ? n[i] : fallback }
         switch verb {
@@ -168,9 +175,9 @@ public final class KrkrEmoteHost {
             p.coordY.set(at(1), frames: at(2), easing: at(3), clock: p.clock)
         case "rot": p.rotation.set(at(0), frames: at(1), easing: at(2), clock: p.clock)
         case "scale": p.scale.set(at(0, 1), frames: at(1), easing: at(2), clock: p.clock)
-        case "color": p.setColor(UInt32(truncatingIfNeeded: Int64(at(0, 0xFFFF_FFFF))), frames: at(1), easing: at(2))
+        case "color": p.setColor(UInt32(truncatingIfNeeded: integer(at(0, 0xFFFF_FFFF))), frames: at(1), easing: at(2))
         case "variable": p.setVariable(label, at(0), frames: at(1), easing: at(2))
-        case "play": p.play(label, flags: Int(at(0)))
+        case "play": p.play(label, flags: integer(at(0)))
         case "stop": p.stop(label)
         case "fadeout": p.fadeOut(label, frames: at(0), easing: at(1))
         case "blend": p.setBlend(label, at(0, 1), frames: at(1), easing: at(2), stopAtZero: at(3) != 0)
@@ -197,9 +204,9 @@ public final class KrkrEmoteHost {
         case "label":
             let list = label == "main" ? p.mainTimelines : label == "diff" ? p.differenceTimelines
                 : label == "variables" ? p.variableNames : p.playingLabels
-            let i = Int(n.first ?? 0)
+            let i = integer(n.first ?? 0)
             return (0, i >= 0 && i < list.count ? list[i] : "")
-        case "flags": return (Double(p.playingFlags(Int(n.first ?? 0))), nil)
+        case "flags": return (Double(p.playingFlags(integer(n.first ?? 0))), nil)
         case "info":
             let model = p.models.first
             return (0, label == "chara" ? model?.baseObject ?? "" : model?.baseMotion ?? "")
