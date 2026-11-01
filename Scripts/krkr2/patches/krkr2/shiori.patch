@@ -898,10 +898,10 @@ index 8b6c0e7..8115df1 100644
      ttstr GetName(tjs_uint idx) override { return ItemVector[idx].Name; }
  
 diff --git a/cpp/core/base/impl/StorageImpl.cpp b/cpp/core/base/impl/StorageImpl.cpp
-index 966d7b9..a2c3186 100644
+index 966d7b9..7771629 100644
 --- a/cpp/core/base/impl/StorageImpl.cpp
 +++ b/cpp/core/base/impl/StorageImpl.cpp
-@@ -14,7 +14,11 @@
+@@ -14,7 +14,13 @@
  #include <fcntl.h>
  #include <filesystem>
  #include <sys/stat.h>
@@ -909,11 +909,13 @@ index 966d7b9..a2c3186 100644
  #include <cocos/cocos2d.h>
 +#else
 +#include <unistd.h>
++// Shiori (shiori_platform.mm): whether a local path is inside the game's folders.
++bool TVPShioriInsideGameFolders(const std::string &path);
 +#endif
  
  #include "MsgIntf.h"
  
-@@ -342,8 +346,21 @@ void tTVPFileMedia::GetLocallyAccessibleName(ttstr &name) {
+@@ -342,8 +348,21 @@ void tTVPFileMedia::GetLocallyAccessibleName(ttstr &name) {
      {
          std::string prefix = "/";
          prefix += tTJSNarrowStringHolder(ptr).Buf;
@@ -935,7 +937,20 @@ index 966d7b9..a2c3186 100644
          for(int i = 0; i < prefixPath.size(); ++i) {
              const std::string &dir = homeDir[i];
              if(prefix.length() < dir.length())
-@@ -496,8 +513,22 @@ bool TVPRemoveFolder(const ttstr &name) {
+@@ -394,6 +413,12 @@ void tTVPFileMedia::GetLocallyAccessibleName(ttstr &name) {
+         }
+     }
+ 
++#endif
++#ifdef SHIORIKRKR
++    // Shiori: file media reaches only the game's own folders (the game root and the engine's
++    // data path); anywhere else has no local name, so it can't be opened, listed or written.
++    if(!TVPShioriInsideGameFolders(newname.AsStdString()))
++        newname.Clear();
+ #endif
+     name = newname;
+ }
+@@ -496,8 +521,22 @@ bool TVPRemoveFolder(const ttstr &name) {
  //---------------------------------------------------------------------------
  // TVPGetAppPath
  //---------------------------------------------------------------------------

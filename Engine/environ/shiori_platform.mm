@@ -125,6 +125,37 @@ const std::vector<std::string> &TVPGetApplicationHomeDirectory() {
 
 std::string TVPGetDefaultFileDir() { return shiori::host().gameRoot; }
 
+// File media's limit (StorageImpl.cpp): a local path must lie in one of the folders above, the
+// game root or the data path. Game scripts are untrusted, and the rest of the container holds
+// other games, their saves and the app's own data. Checked on the path as written, since the
+// host links the game's files and saves into the root from elsewhere; ".." back out of such a
+// link is refused, as the system would climb from the link's target instead.
+bool TVPShioriInsideGameFolders(const std::string &path) {
+    if (path.empty() || path[0] != '/') return false;
+    std::string clean;
+    for (size_t i = 1; i <= path.size();) {
+        size_t end = path.find('/', i);
+        if (end == std::string::npos) end = path.size();
+        const std::string part = path.substr(i, end - i);
+        i = end + 1;
+        if (part.empty() || part == ".") continue;
+        if (part == "..") {
+            struct stat st;
+            if (clean.empty() || (lstat(clean.c_str(), &st) == 0 && S_ISLNK(st.st_mode))) return false;
+            clean.erase(clean.rfind('/'));
+            continue;
+        }
+        clean += "/" + part;
+    }
+    clean += "/";
+    for (const std::string &dir : TVPGetApplicationHomeDirectory()) {
+        if (dir.size() <= 1) continue;
+        const std::string prefix = dir.back() == '/' ? dir : dir + "/";
+        if (clean.compare(0, prefix.size(), prefix) == 0) return true;
+    }
+    return false;
+}
+
 ttstr TVPGetDataPath() { return ttstr(shiori::host().dataPath); }
 
 const std::string &TVPGetInternalPreferencePath() {
