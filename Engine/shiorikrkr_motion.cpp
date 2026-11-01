@@ -409,6 +409,11 @@ private:
 class ShioriLayerEmotePlayer {
 public:
     explicit ShioriLayerEmotePlayer(ShioriMotionResources *resources) : resources_(resources) {}
+    ~ShioriLayerEmotePlayer() {
+        if (token_) tokens().erase(token_);
+    }
+    ShioriLayerEmotePlayer(const ShioriLayerEmotePlayer &) = delete;
+    ShioriLayerEmotePlayer &operator=(const ShioriLayerEmotePlayer &) = delete;
 
     void play(ttstr motion, tjs_int flags) {
         motion_ = utf8(motion);
@@ -421,12 +426,20 @@ public:
     void initPhysics(tTJSVariant) {}
 
     tTJSVariant serialize() {
-        // A token the next unserialize copies the state from (the game copies a layer).
-        return tTJSVariant(tjs_int64(reinterpret_cast<intptr_t>(this)));
+        // A token the next unserialize copies the state from (the game copies a layer): an
+        // opaque number looked up in a registry of live players, never an address.
+        if (!token_) {
+            static tjs_int64 next = 0;
+            token_ = ++next;
+            tokens()[token_] = this;
+        }
+        return tTJSVariant(token_);
     }
     void unserialize(tTJSVariant token) {
-        auto *other = reinterpret_cast<ShioriLayerEmotePlayer *>(intptr_t(token.AsInteger()));
-        if (!other || !other->player_ || !host() || !host()->clone) return;
+        if (token.Type() == tvtVoid) return;
+        auto it = tokens().find(token.AsInteger());
+        ShioriLayerEmotePlayer *other = it == tokens().end() ? nullptr : it->second;
+        if (!other || other == this || !other->player_ || !host() || !host()->clone) return;
         player_ = std::make_shared<HostPlayer>(host()->clone(host()->context, other->player_->player));
         chara_ = other->chara_;
         motion_ = other->motion_;
@@ -704,6 +717,12 @@ public:
     void setColorWeight(tjs_real v) { colorWeight_ = v; }
 
 private:
+    // Live players by their serialize token (TJS runs on one thread).
+    static std::map<tjs_int64, ShioriLayerEmotePlayer *> &tokens() {
+        static std::map<tjs_int64, ShioriLayerEmotePlayer *> live;
+        return live;
+    }
+
     void *player() const { return player_ ? player_->player : nullptr; }
 
     bool ensure() {
@@ -727,6 +746,7 @@ private:
     }
 
     ShioriMotionResources *resources_ = nullptr;
+    tjs_int64 token_ = 0;
     std::shared_ptr<HostPlayer> player_;
     std::string chara_, motion_;
     double affine_[6] = {1, 0, 0, 1, 0, 0};
