@@ -2,7 +2,7 @@
 
 Shiori's KiriKiri engine: krkr2's core (KiriKiri 2 / KiriKiri Z) with Shiori's own environment, Metal compositor, audio, movies and host glue, for iOS and iPadOS, plus a Mac harness. Part of [Shiori](https://github.com/OWCramer/shiori).
 
-It plays games you own. No game content, and no game-specific keys, are included: encrypted archives are opened with schemes built at run time from GARbro's public database.
+It plays games you own. No game content or game-specific keys are included. The default Hx reader uses schemes built at run time from GARbro’s public database.
 
 ## Layout
 
@@ -23,6 +23,28 @@ Scripts/krkr2/run-harness.sh <game folder> <work folder>
 
 The Swift package (`CKiriKit`, `KiriKit`) is what the app depends on; the framework is copied into the app's `Vendor/`.
 
+## Optional local Hx reader
+
+For a compatible KiriKiri Z release you own, the Mac and iOS builds can also read the original executable as data alongside the XP3 archives. Only use trusted games. The reader accepts a limited set of top-level PE32 layouts and validates the primary Hx index. It cannot run Windows code, process DRM wrappers or search for executables inside launchers. It keeps stream state in memory for the session. The layout checks do not establish ownership.
+
+This option requires Python 3 and a recent stable Rust toolchain on Apple Silicon. After the usual dependency setup, run the following from the repository root.
+
+```sh
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+SHIORIKRKR_LOCAL_HX=1 Scripts/krkr2/build-framework.sh
+```
+
+The build fetches a [pinned source revision](https://github.com/xmoezzz/xp3-brute/tree/0bc162ef1e5acc8dc2841d9aabe05a4b6467366a) into Vendor. The preparation script verifies SHA-256 digests and selects only the native index, stream and single-image routines. The desktop application, its build script, executable normalization, emulators and game profiles are excluded. Review the selections and digests together when updating the dependency. Return to the default build by running the regular build command without the environment variable.
+
+The host can look up `shiorikrkr_probe_local_hx` with `dlsym`. Pass the game directory and original executable basename. A result of 1 confirms the primary archive alone. On an explicit local launch pass `-local-hx=1` in the host options with the same executable name. An existing GARbro scheme takes precedence. The local reader uses a 32 MiB limit for executable and index buffers.
+
+After building, run the tests with the following command. The optional second command checks the XP3 files beside a privately supplied game executable and never writes decoded files.
+
+```sh
+cargo test --locked --manifest-path Engine/LocalHx/Cargo.toml --target-dir build/local-hx
+KIRI_EXE=/path/to/game.exe cargo test --locked --manifest-path Engine/LocalHx/Cargo.toml --target-dir build/local-hx --release local_release -- --ignored
+```
+
 ## Licences
 
 KiriKit's own code is under the [Mozilla Public License 2.0](LICENSE). It contains no code from AetherKrkr. Upstream code is fetched by `Scripts/krkr2/fetch.sh` and built from `Vendor/` with its own licence headers kept; KiriKit's changes to it are the patches in `Scripts/krkr2/patches`.
@@ -32,6 +54,7 @@ KiriKit's own code is under the [Mozilla Public License 2.0](LICENSE). It contai
 | [krkr2](https://github.com/2468785842/krkr2) at `3ac366c` (KiriKiri 2 / Z core and plug-ins) | KiriKiri licence (BSD-style) |
 | [wamsoft plug-ins](https://github.com/wamsoft) (AlphaMovie, KAGParserEx, extrans, layerEx*, shrinkCopy) | KiriKiri licence; layerExImage includes CxImage (zlib-style) |
 | [krkrsdl3](https://github.com/krkrsdl3/krkrsdl3) plug-ins (PackinOne, lzfs, gfxEffect, LayerExDraw) | KiriKiri licence + krkrsdl3's publish-your-changes term (met by `Scripts/krkr2/patches/krkrsdl3`) |
+| [xp3-brute](https://github.com/xmoezzz/xp3-brute/blob/0bc162ef1e5acc8dc2841d9aabe05a4b6467366a/Cargo.toml) native Hx reader (optional) | MIT per upstream manifest, xp3-brute contributors. Rust dependencies are pinned in `Engine/LocalHx/Cargo.lock`. |
 | [GARbro](https://github.com/crskycode/GARbro) Cx and Hx algorithms (`Engine/cx_decrypt.*`, `Engine/shiori_hx.*`) | MIT, Copyright (C) 2014-2018 morkt |
 | vcpkg dependencies: oniguruma, zlib, libpng, libwebp, libjpeg-turbo, libvorbis, opusfile, FreeType, plutovg, fmt, spdlog, lz4, xxHash, uchardet | BSD / IJG / FTL / MIT / zlib; uchardet used under MPL-1.1 |
 | FFmpeg n8.0.3 (built by Shiori's `Scripts/ffmpeg`) | LGPL-2.1+, linked statically; rebuild and relink with those scripts |

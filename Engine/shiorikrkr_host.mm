@@ -352,9 +352,14 @@ SHIORIKRKR_EXPORT int shiorikrkr_start(const shiorikrkr_config_t *config) {
     // Shiori's Metal compositor; SHIORIKRKR_RENDERER=software for krkr2's own (comparisons).
     const char *renderer = getenv("SHIORIKRKR_RENDERER");
     shiori::setConfigValue("renderer", renderer && *renderer ? renderer : "metal");
+    bool localHx = false;
     for (uint32_t i = 0; i < config->argument_count; ++i) {
         if (!config->arguments || !config->arguments[i]) continue;
         std::string option = config->arguments[i];
+        if (option == "-local-hx=1") {
+            localHx = true;
+            continue;
+        }
         if (option.empty() || option[0] != '-') continue;
         const size_t eq = option.find('=');
         if (eq == std::string::npos) shiori::setConfigValue(option.substr(1), "1");
@@ -387,6 +392,15 @@ SHIORIKRKR_EXPORT int shiorikrkr_start(const shiorikrkr_config_t *config) {
             TVPXP3FilterOnlyFlaggedMembers = true;
             hostLog("ShioriKrkr: CxDec scheme loaded");
         }
+    }
+    // Only a host requesting local playback can select this reader. A supplied
+    // GARbro scheme always wins, including when a different scheme is needed.
+    if (localHx && !h.cx && !hasHx) {
+#ifdef SHIORIKRKR_LOCAL_HX
+        hasHx = shiorikrkr::hxInstallLocal(root, services.exeName);
+#endif
+        if (!hasHx) return SHIORIKRKR_ERROR_SCHEME;
+        hostLog("ShioriKrkr: local Hx reader ready");
     }
     // NEKO WORKs archives (NEKOPARA): their key comes from their own PNG and Ogg entries.
     h.neko = {};
@@ -438,6 +452,8 @@ SHIORIKRKR_EXPORT int shiorikrkr_start(const shiorikrkr_config_t *config) {
     (void)ok;
     if (shiori::exitRequested() && !shiori::mainWindowLayer()) {
         hostLog("ShioriKrkr: startup failed");
+        // stop() only tears down sessions that reached h.started.
+        shiorikrkr::hxUninstall();
         return SHIORIKRKR_ERROR_START;
     }
     h.started = true;

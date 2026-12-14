@@ -18,6 +18,10 @@
 #include <mutex>
 #include <unordered_map>
 
+#ifdef SHIORIKRKR_LOCAL_HX
+extern tjs_uint TVPShioriLocalIndexLimit;
+#endif
+
 namespace {
 
 struct HxState {
@@ -32,6 +36,43 @@ std::unique_ptr<HxState> &state() {
 }
 
 void (*hxLog)(const std::string &) = nullptr;
+
+#ifdef SHIORIKRKR_LOCAL_HX
+// The reader owns stream state for one session. No per-game material crosses
+// the ABI other than each member's ID, lookup hash and opaque stream slot.
+struct LocalMember {
+    uint64_t id, slot;
+    char hash[80];
+};
+extern "C" {
+bool local_hx_start(const char *, const char *, bool probe);
+LocalMember *local_hx_open(const char *, const uint8_t *, size_t, size_t *);
+void local_hx_release(LocalMember *, size_t);
+void local_hx_read(uint64_t, uint64_t, uint8_t *, size_t);
+void local_hx_close();
+}
+
+bool localIndex(const ttstr &archive, const tjs_uint8 *blob, tjs_uint size,
+                std::vector<tTVPShioriHxMember> &members) {
+    size_t count = 0;
+    auto *entries = local_hx_open(archive.AsStdString().c_str(), blob, size, &count);
+    if (!entries) return false;
+    auto release = [count](LocalMember *p) { local_hx_release(p, count); };
+    std::unique_ptr<LocalMember, decltype(release)> guard(entries, release);
+    members.clear();
+    members.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+        const auto &entry = entries[i];
+        auto &member = members.emplace_back();
+        const auto number = shiorikrkr::hxEntryName(entry.id);
+        member.Number = ttstr(reinterpret_cast<const tjs_char *>(number.c_str()));
+        member.Hash.assign(entry.hash, sizeof entry.hash);
+        member.Id = entry.id;
+        member.Key = entry.slot;
+    }
+    return true;
+}
+#endif
 
 bool readIndex(const ttstr &archive, const tjs_uint8 *blob, tjs_uint size,
                std::vector<tTVPShioriHxMember> &members) {
@@ -130,7 +171,29 @@ bool hxInstall(const CxScheme &scheme, void (*log)(const std::string &), std::st
     return true;
 }
 
+#ifdef SHIORIKRKR_LOCAL_HX
+extern "C" __attribute__((visibility("default")))
+int shiorikrkr_probe_local_hx(const char *root, const char *exe) {
+    return local_hx_start(root, exe, true) ? 1 : 0;
+}
+
+bool hxInstallLocal(const std::string &root, const std::string &exe) {
+    if (!local_hx_start(root.c_str(), exe.c_str(), false)) return false;
+    TVPShioriLocalIndexLimit = 32u << 20; // matches LocalHx's LIMIT
+    TVPShioriHxReadIndex = localIndex;
+    TVPShioriHxHashName = hashName;
+    TVPShioriHxDecrypt = [](tjs_uint64, tjs_uint64 slot, tjs_uint64 offset, tjs_uint8 *data, tjs_uint size) {
+        local_hx_read(slot, offset, data, size);
+    };
+    return true;
+}
+#endif
+
 void hxUninstall() {
+#ifdef SHIORIKRKR_LOCAL_HX
+    TVPShioriLocalIndexLimit = 0;
+    local_hx_close();
+#endif
     TVPShioriHxReadIndex = nullptr;
     TVPShioriHxDecrypt = nullptr;
     TVPShioriHxHashName = nullptr;

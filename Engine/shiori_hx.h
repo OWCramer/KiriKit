@@ -7,7 +7,7 @@
 // An Hx archive's File entries carry numbered names; its Hxv4 chunk points at an index,
 // encrypted with ChaCha20 and compressed, that gives each entry its directory and file name
 // hashes and its file key. Each entry is decrypted with a filter built from that key through
-// the title's CxDec program (cx_decrypt.h). Keys come only from GARbro's public database
+// the title's CxDec program (cx_decrypt.h). This backend uses only GARbro's public database
 // (the SHCX v2 Hx section, GARbroDatabase.swift / garbro-cx.py), never from the executable;
 // everything is decrypted in memory.
 #pragma once

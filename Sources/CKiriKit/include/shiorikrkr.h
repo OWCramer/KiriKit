@@ -86,7 +86,8 @@ typedef struct shiorikrkr_config {
      * game's saves/ folder). */
     const char *game_root;
     /* The PC executable's name in game_root (e.g. "KARAKARA2.exe"), so System.exePath and
-     * exeName read as the game expects. Never opened. NULL: "game.exe". */
+     * exeName read as the game expects. NULL: "game.exe". Only the optional local Hx reader
+     * opens this file as data, and only with the explicit host argument "-local-hx=1". */
     const char *exe_name;
     /* A CxDec scheme in Shiori's SHCX layout (GARbroDatabase.swift), or NULL. Archive reads
      * are then decrypted in memory, never written out. */
@@ -112,6 +113,10 @@ enum {
     SHIORIKRKR_ERROR_START = 3,       /* the engine or the game's startup failed */
     SHIORIKRKR_ERROR_STATE = 4,       /* already started, or not started */
 };
+
+/* Optional symbol, available via dlsym only in builds with the local Hx reader.
+ * Returns 1 if the original executable and data.xp3 are compatible. No game code runs. */
+int shiorikrkr_probe_local_hx(const char *game_root, const char *exe_name);
 
 /* Starts the game: the engine, then the game's startup scripts (they run inside this call up
  * to their first wait). */

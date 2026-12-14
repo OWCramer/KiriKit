@@ -28,7 +28,7 @@ struct HostServices {
     std::function<int(const std::string &text, const std::string &caption, const std::vector<std::string> &buttons)>
         messageBox;
     std::string gameRoot;   // the folder the engine opens, ends with '/'
-    std::string exeName;    // the PC executable's name, never opened
+    std::string exeName;    // the PC executable's name for System.exeName
     std::string dataPath;   // where the engine may write its own files (ends with '/')
 };
 HostServices &host();
