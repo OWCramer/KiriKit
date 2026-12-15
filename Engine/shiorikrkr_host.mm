@@ -139,6 +139,14 @@ void installLoggers() {
     spdlog::set_default_logger(std::make_shared<spdlog::logger>("shiori", sink));
 }
 
+void resetArchiveFilters(Host &h) {
+    TVPXP3FilterOnlyFlaggedMembers = false;
+    TVPSetXP3ArchiveExtractionFilter(nullptr);
+    shiorikrkr::hxUninstall();
+    h.cx.reset();
+    h.neko = {};
+}
+
 // XP3 extraction filter: called for every block read from an archive member, with the
 // member's adlr hash and the block's offset in the member.
 void xp3Filter(tTVPXP3ExtractionFilterInfo *info, tTJSVariant *) {
@@ -366,9 +374,7 @@ SHIORIKRKR_EXPORT int shiorikrkr_start(const shiorikrkr_config_t *config) {
         else shiori::setConfigValue(option.substr(1, eq - 1), option.substr(eq + 1));
     }
 
-    TVPXP3FilterOnlyFlaggedMembers = false;
-    TVPSetXP3ArchiveExtractionFilter(nullptr);
-    shiorikrkr::hxUninstall();
+    resetArchiveFilters(h);
     bool hasHx = false;
     if (config->cx_scheme_path && *config->cx_scheme_path) {
         shiorikrkr::CxScheme scheme;
@@ -403,7 +409,6 @@ SHIORIKRKR_EXPORT int shiorikrkr_start(const shiorikrkr_config_t *config) {
         hostLog("ShioriKrkr: local Hx reader ready");
     }
     // NEKO WORKs archives (NEKOPARA): their key comes from their own PNG and Ogg entries.
-    h.neko = {};
     if (!h.cx && !hasHx) {
         std::string line;
         if (shiorikrkr::detectNekoWorksKey(root, h.neko, line)) {
@@ -453,7 +458,7 @@ SHIORIKRKR_EXPORT int shiorikrkr_start(const shiorikrkr_config_t *config) {
     if (shiori::exitRequested() && !shiori::mainWindowLayer()) {
         hostLog("ShioriKrkr: startup failed");
         // stop() only tears down sessions that reached h.started.
-        shiorikrkr::hxUninstall();
+        resetArchiveFilters(h);
         return SHIORIKRKR_ERROR_START;
     }
     h.started = true;
@@ -817,11 +822,7 @@ SHIORIKRKR_EXPORT void shiorikrkr_stop(void) {
     h.cursorFiles.clear();
     h.input.clear();
     h.cursor = 0;
-    TVPXP3FilterOnlyFlaggedMembers = false;
-    TVPSetXP3ArchiveExtractionFilter(nullptr);
-    shiorikrkr::hxUninstall();
-    h.cx.reset();
-    h.neko = {};
+    resetArchiveFilters(h);
     h.started = false;
     h.finished = true;
 }

@@ -218,7 +218,11 @@ unsafe extern "C" fn local_hx_start(root: *const c_char, exe: *const c_char, pro
         }
         let root = Path::new(CStr::from_ptr(root).to_str().ok()?);
         let session = Session::new(root, CStr::from_ptr(exe).to_str().ok()?)?;
-        session.read("data.xp3", None)?;
+        // Match the host's startup archive order on case-sensitive volumes.
+        let primary = ["data.xp3", "Data.xp3", "DATA.XP3"]
+            .into_iter()
+            .find(|name| root.join(name).is_file())?;
+        session.read(primary, None)?;
         if !probe {
             *SESSION.write().ok()? = Some(session);
         }
@@ -342,8 +346,12 @@ mod tests {
     fn local_release() {
         let exe = PathBuf::from(std::env::var_os("KIRI_EXE").unwrap());
         let folder = exe.parent().unwrap();
-        let mut session = Session::new(folder, exe.file_name().unwrap().to_str().unwrap())
-            .expect("unsupported executable");
+        let root = std::ffi::CString::new(folder.to_str().unwrap()).unwrap();
+        let name = std::ffi::CString::new(exe.file_name().unwrap().to_str().unwrap()).unwrap();
+        assert!(unsafe { local_hx_start(root.as_ptr(), name.as_ptr(), true) });
+        assert!(SESSION.read().unwrap().is_none());
+        let mut session =
+            Session::new(folder, name.to_str().unwrap()).expect("unsupported executable");
         let mut unknown_layout = std::fs::read(&exe).unwrap();
         let pe = pelite::pe32::PeFile::from_bytes(&unknown_layout).unwrap();
         let section = pelite::pe32::Pe::section_headers(pe).iter().next().unwrap();
