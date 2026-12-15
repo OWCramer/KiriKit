@@ -15,6 +15,11 @@ namespace shiorikrkr {
 /// false, why a malformed Hx section was refused; empty for a plain CxDec scheme).
 bool hxInstall(const CxScheme &scheme, void (*log)(const std::string &), std::string &line);
 
+#ifdef SHIORIKRKR_LOCAL_HX
+/// Install the local Hx hooks for this session after validating the primary archive.
+bool hxInstallLocal(const std::string &root, const std::string &exe);
+#endif
+
 /// Takes them away again (the game ended).
 void hxUninstall();
 

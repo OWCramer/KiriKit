@@ -24,9 +24,22 @@ MIN_IOS=17.0
 SLICES=("$@")
 [ ${#SLICES[@]} -gt 0 ] || SLICES=(macos simulator device)
 
+if [[ "${SHIORIKRKR_LOCAL_HX:-0}" == 1 ]]; then
+    "$ROOT/Scripts/krkr2/build-local-hx.sh" "${SLICES[@]}"
+fi
+
 configure_and_build() { # slice triplet extra-args...
     local slice=$1 triplet=$2
     shift 2
+    local reader="" target
+    if [[ "${SHIORIKRKR_LOCAL_HX:-0}" == 1 ]]; then
+        case "$slice" in
+            macos) target=aarch64-apple-darwin ;;
+            simulator) target=aarch64-apple-ios-sim ;;
+            device) target=aarch64-apple-ios ;;
+        esac
+        reader="$ROOT/build/local-hx/$target/release/libkirikit_local_hx.a"
+    fi
     echo "== $slice ($triplet)"
     cmake -S "$ENGINE" -B "$WORK/$slice" -G Ninja \
         -DCMAKE_BUILD_TYPE=RelWithDebInfo \
@@ -34,7 +47,7 @@ configure_and_build() { # slice triplet extra-args...
         -DVCPKG_TARGET_TRIPLET="$triplet" \
         -DVCPKG_INSTALLED_DIR="$VENDOR/krkr2-deps/$triplet" \
         -DVCPKG_MANIFEST_MODE=OFF \
-        -DVENDOR="$VENDOR" \
+        -DVENDOR="$VENDOR" -DSHIORIKRKR_LOCAL_HX_LIB="$reader" \
         "$@" > "$WORK/$slice.configure.log"
     cmake --build "$WORK/$slice" --parallel ${SHIORIKRKR_TARGET:+--target $SHIORIKRKR_TARGET}
 }

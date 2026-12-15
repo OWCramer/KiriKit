@@ -139,6 +139,14 @@ void installLoggers() {
     spdlog::set_default_logger(std::make_shared<spdlog::logger>("shiori", sink));
 }
 
+void resetArchiveFilters(Host &h) {
+    TVPXP3FilterOnlyFlaggedMembers = false;
+    TVPSetXP3ArchiveExtractionFilter(nullptr);
+    shiorikrkr::hxUninstall();
+    h.cx.reset();
+    h.neko = {};
+}
+
 // XP3 extraction filter: called for every block read from an archive member, with the
 // member's adlr hash and the block's offset in the member.
 void xp3Filter(tTVPXP3ExtractionFilterInfo *info, tTJSVariant *) {
@@ -352,18 +360,21 @@ SHIORIKRKR_EXPORT int shiorikrkr_start(const shiorikrkr_config_t *config) {
     // Shiori's Metal compositor; SHIORIKRKR_RENDERER=software for krkr2's own (comparisons).
     const char *renderer = getenv("SHIORIKRKR_RENDERER");
     shiori::setConfigValue("renderer", renderer && *renderer ? renderer : "metal");
+    bool localHx = false;
     for (uint32_t i = 0; i < config->argument_count; ++i) {
         if (!config->arguments || !config->arguments[i]) continue;
         std::string option = config->arguments[i];
+        if (option == "-local-hx=1") {
+            localHx = true;
+            continue;
+        }
         if (option.empty() || option[0] != '-') continue;
         const size_t eq = option.find('=');
         if (eq == std::string::npos) shiori::setConfigValue(option.substr(1), "1");
         else shiori::setConfigValue(option.substr(1, eq - 1), option.substr(eq + 1));
     }
 
-    TVPXP3FilterOnlyFlaggedMembers = false;
-    TVPSetXP3ArchiveExtractionFilter(nullptr);
-    shiorikrkr::hxUninstall();
+    resetArchiveFilters(h);
     bool hasHx = false;
     if (config->cx_scheme_path && *config->cx_scheme_path) {
         shiorikrkr::CxScheme scheme;
@@ -388,8 +399,16 @@ SHIORIKRKR_EXPORT int shiorikrkr_start(const shiorikrkr_config_t *config) {
             hostLog("ShioriKrkr: CxDec scheme loaded");
         }
     }
+    // Only a host requesting local playback can select this reader. A supplied
+    // GARbro scheme always wins, including when a different scheme is needed.
+    if (localHx && !h.cx && !hasHx) {
+#ifdef SHIORIKRKR_LOCAL_HX
+        hasHx = shiorikrkr::hxInstallLocal(root, services.exeName);
+#endif
+        if (!hasHx) return SHIORIKRKR_ERROR_SCHEME;
+        hostLog("ShioriKrkr: local Hx reader ready");
+    }
     // NEKO WORKs archives (NEKOPARA): their key comes from their own PNG and Ogg entries.
-    h.neko = {};
     if (!h.cx && !hasHx) {
         std::string line;
         if (shiorikrkr::detectNekoWorksKey(root, h.neko, line)) {
@@ -438,6 +457,8 @@ SHIORIKRKR_EXPORT int shiorikrkr_start(const shiorikrkr_config_t *config) {
     (void)ok;
     if (shiori::exitRequested() && !shiori::mainWindowLayer()) {
         hostLog("ShioriKrkr: startup failed");
+        // stop() only tears down sessions that reached h.started.
+        resetArchiveFilters(h);
         return SHIORIKRKR_ERROR_START;
     }
     h.started = true;
@@ -801,11 +822,7 @@ SHIORIKRKR_EXPORT void shiorikrkr_stop(void) {
     h.cursorFiles.clear();
     h.input.clear();
     h.cursor = 0;
-    TVPXP3FilterOnlyFlaggedMembers = false;
-    TVPSetXP3ArchiveExtractionFilter(nullptr);
-    shiorikrkr::hxUninstall();
-    h.cx.reset();
-    h.neko = {};
+    resetArchiveFilters(h);
     h.started = false;
     h.finished = true;
 }

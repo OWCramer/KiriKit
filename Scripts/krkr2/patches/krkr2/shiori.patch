@@ -519,7 +519,7 @@ index 42dc4c6..a8468ea 100644
  }
 +#endif // SHIORIKRKR
 diff --git a/cpp/core/base/XP3Archive.cpp b/cpp/core/base/XP3Archive.cpp
-index 11d8371..0dec778 100644
+index 11d8371..43fac1c 100644
 --- a/cpp/core/base/XP3Archive.cpp
 +++ b/cpp/core/base/XP3Archive.cpp
 @@ -20,6 +20,8 @@
@@ -531,12 +531,13 @@ index 11d8371..0dec778 100644
  
  bool TVPAllowExtractProtectedStorage = true;
  
-@@ -34,6 +36,13 @@ void TVPSetXP3ArchiveExtractionFilter(tTVPXP3ArchiveExtractionFilter filter) {
+@@ -34,6 +36,14 @@ void TVPSetXP3ArchiveExtractionFilter(tTVPXP3ArchiveExtractionFilter filter) {
  //---------------------------------------------------------------------------
  
  static tTVPXP3ArchiveContentFilter TVPXP3ArchiveContentFilter = nullptr;
 +bool TVPXP3FilterOnlyFlaggedMembers = false; // Shiori
 +#ifdef SHIORIKRKR
++tjs_uint TVPShioriLocalIndexLimit = 0;
 +bool (*TVPShioriHxReadIndex)(const ttstr &, const tjs_uint8 *, tjs_uint,
 +                             std::vector<tTVPShioriHxMember> &) = nullptr;
 +void (*TVPShioriHxDecrypt)(tjs_uint64, tjs_uint64, tjs_uint64, tjs_uint8 *, tjs_uint) = nullptr;
@@ -545,7 +546,7 @@ index 11d8371..0dec778 100644
  
  void TVPSetXP3ArchiveContentFilter(tTVPXP3ArchiveContentFilter filter) {
      TVPXP3ArchiveContentFilter = filter;
-@@ -177,6 +186,15 @@ static void TVPFreeArchiveHandlePool() {
+@@ -177,6 +187,15 @@ static void TVPFreeArchiveHandlePool() {
      }
  }
  
@@ -561,7 +562,7 @@ index 11d8371..0dec778 100644
  //---------------------------------------------------------------------------
  static void TVPShutdownArchiveHandleCache() {
      // free all stream and shutdown the pool
-@@ -189,6 +207,12 @@ static void TVPShutdownArchiveHandleCache() {
+@@ -189,6 +208,12 @@ static void TVPShutdownArchiveHandleCache() {
      for(tjs_int i = 0; i < TVP_MAX_ARCHIVE_HANDLE_CACHE; i++) {
          if(TVPArchiveHandleCachePool[i].Stream)
              delete TVPArchiveHandleCachePool[i].Stream;
@@ -574,7 +575,31 @@ index 11d8371..0dec778 100644
      }
      delete[] TVPArchiveHandleCachePool;
  }
-@@ -403,6 +427,112 @@ void tTVPXP3Archive::Init(tTJSBinaryStream *st, tjs_int64 off,
+@@ -362,7 +387,11 @@ void tTVPXP3Archive::Init(tTJSBinaryStream *st, tjs_int64 off,
+                 // compressed index
+                 tjs_uint64 compressed_size = st->ReadI64LE();
+                 tjs_uint64 r_index_size = st->ReadI64LE();
+-
++#ifdef SHIORIKRKR
++                // Check both sizes before allocating the directory buffers.
++                if(TVPShioriLocalIndexLimit && (compressed_size > TVPShioriLocalIndexLimit ||
++                   r_index_size > TVPShioriLocalIndexLimit)) TVPThrowExceptionMessage(TVPReadError);
++#endif
+                 if((tjs_uint)compressed_size != compressed_size ||
+                    (tjs_uint)r_index_size != r_index_size)
+                     TVPThrowExceptionMessage(TVPReadError);
+@@ -392,6 +421,10 @@ void tTVPXP3Archive::Init(tTJSBinaryStream *st, tjs_int64 off,
+                       TVP_XP3_INDEX_ENCODE_RAW) {
+                 // uncompressed index
+                 tjs_uint64 r_index_size = st->ReadI64LE();
++#ifdef SHIORIKRKR
++                if(TVPShioriLocalIndexLimit && r_index_size > TVPShioriLocalIndexLimit)
++                    TVPThrowExceptionMessage(TVPReadError);
++#endif
+                 if((tjs_uint)r_index_size != r_index_size)
+                     TVPThrowExceptionMessage(TVPReadError);
+                 // too large to handle or corrupted
+@@ -403,6 +436,114 @@ void tTVPXP3Archive::Init(tTJSBinaryStream *st, tjs_int64 off,
                  TVPThrowExceptionMessage(TVPReadError);
              }
  
@@ -659,6 +684,8 @@ index 11d8371..0dec778 100644
 +                    const tjs_uint64 hx_offset = ReadI64FromMem(indexdata + ch_start);
 +                    const tjs_uint hx_size = ReadI32FromMem(indexdata + ch_start + 8);
 +                    const tjs_uint64 resume = st->GetPosition();
++                    if(TVPShioriLocalIndexLimit && hx_size > TVPShioriLocalIndexLimit)
++                        TVPThrowExceptionMessage(TVPReadError);
 +                    std::vector<tjs_uint8> blob(hx_size);
 +                    st->SetPosition(hx_offset + offset);
 +                    if(hx_size)
@@ -687,7 +714,7 @@ index 11d8371..0dec778 100644
              // read index information from memory
              tjs_uint ch_file_start = 0;
              tjs_uint ch_file_size = index_size;
-@@ -411,6 +541,9 @@ void tTVPXP3Archive::Init(tTJSBinaryStream *st, tjs_int64 off,
+@@ -411,6 +552,9 @@ void tTVPXP3Archive::Init(tTJSBinaryStream *st, tjs_int64 off,
                  // find 'File' chunk
                  if(!FindChunk(indexdata, cn_File, ch_file_start, ch_file_size))
                      break; // not found
@@ -697,7 +724,7 @@ index 11d8371..0dec778 100644
  
                  // find 'info' sub-chunk
                  tjs_uint ch_info_start = ch_file_start;
-@@ -426,6 +559,7 @@ void tTVPXP3Archive::Init(tTJSBinaryStream *st, tjs_int64 off,
+@@ -426,6 +570,7 @@ void tTVPXP3Archive::Init(tTJSBinaryStream *st, tjs_int64 off,
                     (flags & TVP_XP3_FILE_PROTECTED))
                      TVPThrowExceptionMessage(
                          TVPSpecifiedStorageHadBeenProtected);
@@ -705,7 +732,7 @@ index 11d8371..0dec778 100644
                  item.OrgSize = ReadI64FromMem(indexdata + ch_info_start + 4);
                  item.ArcSize = ReadI64FromMem(indexdata + ch_info_start + 12);
  
-@@ -487,6 +621,56 @@ void tTVPXP3Archive::Init(tTJSBinaryStream *st, tjs_int64 off,
+@@ -487,6 +632,56 @@ void tTVPXP3Archive::Init(tTJSBinaryStream *st, tjs_int64 off,
  
                  // read 'aldr' sub-chunk
                  item.FileHash = ReadI32FromMem(indexdata + ch_adlr_start);
@@ -762,7 +789,7 @@ index 11d8371..0dec778 100644
  
                  // push information
                  ItemVector.push_back(item);
-@@ -495,6 +679,7 @@ void tTVPXP3Archive::Init(tTJSBinaryStream *st, tjs_int64 off,
+@@ -495,6 +690,7 @@ void tTVPXP3Archive::Init(tTJSBinaryStream *st, tjs_int64 off,
                  ch_file_start += ch_file_size;
                  ch_file_size = index_size - ch_file_start;
                  Count++;
@@ -770,7 +797,7 @@ index 11d8371..0dec778 100644
              }
  
              if(!(index_flag & TVP_XP3_INDEX_CONTINUE))
-@@ -505,6 +690,14 @@ void tTVPXP3Archive::Init(tTJSBinaryStream *st, tjs_int64 off,
+@@ -505,6 +701,14 @@ void tTVPXP3Archive::Init(tTJSBinaryStream *st, tjs_int64 off,
          // specification)
          if(normalizeName)
              std::stable_sort(ItemVector.begin(), ItemVector.end());
@@ -785,7 +812,7 @@ index 11d8371..0dec778 100644
      } catch(...) {
          if(indexdata)
              delete[] indexdata;
-@@ -969,6 +1162,16 @@ tjs_uint64 tTVPXP3ArchiveStream::Seek(tjs_int64 offset, tjs_int whence) {
+@@ -969,6 +1173,16 @@ tjs_uint64 tTVPXP3ArchiveStream::Seek(tjs_int64 offset, tjs_int whence) {
      return CurPos;
  }
  
@@ -802,7 +829,7 @@ index 11d8371..0dec778 100644
  //---------------------------------------------------------------------------
  tjs_uint tTVPXP3ArchiveStream::Read(void *buffer, tjs_uint read_size) {
      EnsureSegment();
-@@ -995,7 +1198,17 @@ tjs_uint tTVPXP3ArchiveStream::Read(void *buffer, tjs_uint read_size) {
+@@ -995,7 +1209,17 @@ tjs_uint tTVPXP3ArchiveStream::Read(void *buffer, tjs_uint read_size) {
          }
  
          // execute filter (for encryption method)

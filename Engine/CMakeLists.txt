@@ -239,6 +239,14 @@ target_link_libraries(ShioriKrkr PRIVATE "${FFMPEG_LIBRARY}")
 
 # Only the C interface leaves the image.
 set(EXPORTS "${HERE}/exports.txt")
+set(SHIORIKRKR_LOCAL_HX_LIB "" CACHE FILEPATH "Optional native local Hx reader")
+if(SHIORIKRKR_LOCAL_HX_LIB)
+    target_compile_definitions(ShioriKrkr PRIVATE SHIORIKRKR_LOCAL_HX=1)
+    target_link_libraries(ShioriKrkr PRIVATE "${SHIORIKRKR_LOCAL_HX_LIB}")
+    file(READ "${EXPORTS}" SYMBOLS)
+    set(EXPORTS "${CMAKE_CURRENT_BINARY_DIR}/local-hx-exports.txt")
+    file(GENERATE OUTPUT "${EXPORTS}" CONTENT "${SYMBOLS}\n_shiorikrkr_probe_local_hx\n")
+endif()
 target_link_options(ShioriKrkr PRIVATE "LINKER:-exported_symbols_list,${EXPORTS}" "LINKER:-dead_strip")
 
 if(IOS)
