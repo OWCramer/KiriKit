@@ -12,15 +12,12 @@
 #include "tjsCommHead.h"
 #include "XP3Archive.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
-
-#ifdef SHIORIKRKR_LOCAL_HX
-extern tjs_uint TVPShioriLocalIndexLimit;
-#endif
 
 namespace {
 
@@ -36,43 +33,6 @@ std::unique_ptr<HxState> &state() {
 }
 
 void (*hxLog)(const std::string &) = nullptr;
-
-#ifdef SHIORIKRKR_LOCAL_HX
-// The reader owns stream state for one session. No per-game material crosses
-// the ABI other than each member's ID, lookup hash and opaque stream slot.
-struct LocalMember {
-    uint64_t id, slot;
-    char hash[80];
-};
-extern "C" {
-bool local_hx_start(const char *, const char *, bool probe);
-LocalMember *local_hx_open(const char *, const uint8_t *, size_t, size_t *);
-void local_hx_release(LocalMember *, size_t);
-void local_hx_read(uint64_t, uint64_t, uint8_t *, size_t);
-void local_hx_close();
-}
-
-bool localIndex(const ttstr &archive, const tjs_uint8 *blob, tjs_uint size,
-                std::vector<tTVPShioriHxMember> &members) {
-    size_t count = 0;
-    auto *entries = local_hx_open(archive.AsStdString().c_str(), blob, size, &count);
-    if (!entries) return false;
-    auto release = [count](LocalMember *p) { local_hx_release(p, count); };
-    std::unique_ptr<LocalMember, decltype(release)> guard(entries, release);
-    members.clear();
-    members.reserve(count);
-    for (size_t i = 0; i < count; ++i) {
-        const auto &entry = entries[i];
-        auto &member = members.emplace_back();
-        const auto number = shiorikrkr::hxEntryName(entry.id);
-        member.Number = ttstr(reinterpret_cast<const tjs_char *>(number.c_str()));
-        member.Hash.assign(entry.hash, sizeof entry.hash);
-        member.Id = entry.id;
-        member.Key = entry.slot;
-    }
-    return true;
-}
-#endif
 
 bool readIndex(const ttstr &archive, const tjs_uint8 *blob, tjs_uint size,
                std::vector<tTVPShioriHxMember> &members) {
@@ -139,11 +99,33 @@ bool hashName(const ttstr &name, std::string &hash) {
     return true;
 }
 
+// HxKeys' result (Engine/HxKeys/src/lib.rs, Keys).
+struct HxGameKeys {
+    uint32_t mask, offset;
+    uint8_t prologOrder[3], oddOrder[6], evenOrder[8], randomType;
+    uint64_t filterKey;
+    uint32_t control[1024];
+    shiorikrkr::HxIndexKey index[2];
+};
+static_assert(sizeof(HxGameKeys) == 4232);
+extern "C" int shiori_hx_game_keys(const char *root, const char *archive, const char *exe, HxGameKeys *keys,
+                                   char *error, size_t capacity);
+
 void decrypt(tjs_uint64 id, tjs_uint64 key, tjs_uint64 offset, tjs_uint8 *buffer, tjs_uint size) {
     const HxState *s = state().get();
     if (!s) return;
     shiorikrkr::HxFilter(*s->decryptor, s->cx.mask, s->cx.offset, s->hx.filterKey, id, key)
         .decrypt(offset, buffer, size);
+}
+
+void install(std::unique_ptr<HxState> s, void (*log)(const std::string &)) {
+    s->cx.random = s->hx.randomType == 0 ? 1 : 2;
+    s->decryptor = std::make_unique<shiorikrkr::CxDecryptor>(s->cx);
+    state() = std::move(s);
+    hxLog = log;
+    TVPShioriHxReadIndex = readIndex;
+    TVPShioriHxDecrypt = decrypt;
+    TVPShioriHxHashName = hashName;
 }
 
 } // namespace
@@ -159,41 +141,41 @@ bool hxInstall(const CxScheme &scheme, void (*log)(const std::string &), std::st
         return false;
     }
     s->cx = scheme;
-    s->cx.random = s->hx.randomType == 0 ? 1 : 2;
-    s->decryptor = std::make_unique<CxDecryptor>(s->cx);
     line = "Hx scheme loaded (" + std::to_string(s->hx.archiveKeys.size()) + " archive keys, " +
            std::to_string(s->hx.fileNames.size()) + " file names)";
-    state() = std::move(s);
-    hxLog = log;
-    TVPShioriHxReadIndex = readIndex;
-    TVPShioriHxDecrypt = decrypt;
-    TVPShioriHxHashName = hashName;
+    install(std::move(s), log);
     return true;
 }
 
-#ifdef SHIORIKRKR_LOCAL_HX
-extern "C" __attribute__((visibility("default")))
-int shiorikrkr_probe_local_hx(const char *root, const char *exe) {
-    return local_hx_start(root, exe, true) ? 1 : 0;
+HxGame hxInstallFromGame(const std::string &root, const std::string &archive, const std::string &exe,
+                         void (*log)(const std::string &), std::string &line) {
+    hxUninstall();
+    auto keys = std::make_unique<HxGameKeys>();
+    char error[256] = "";
+    const int found =
+        shiori_hx_game_keys(root.c_str(), archive.c_str(), exe.c_str(), keys.get(), error, sizeof error);
+    if (found == 0) return HxGame::NotHx;
+    if (found < 0) {
+        line = "no Hx keys from the game's executable: " + std::string(error);
+        return HxGame::Unreadable;
+    }
+    auto s = std::make_unique<HxState>();
+    s->cx.mask = keys->mask;
+    s->cx.offset = keys->offset;
+    std::copy(std::begin(keys->prologOrder), std::end(keys->prologOrder), s->cx.prologOrder.begin());
+    std::copy(std::begin(keys->oddOrder), std::end(keys->oddOrder), s->cx.oddBranchOrder.begin());
+    std::copy(std::begin(keys->evenOrder), std::end(keys->evenOrder), s->cx.evenBranchOrder.begin());
+    std::copy(std::begin(keys->control), std::end(keys->control), s->cx.controlBlock.begin());
+    s->hx.randomType = keys->randomType;
+    s->hx.filterKey = keys->filterKey;
+    // Each archive uses one of the two; hxReadIndex tries both.
+    for (const auto &key : keys->index) s->hx.archiveKeys.emplace_back("", key);
+    line = "Hx keys read from " + exe;
+    install(std::move(s), log);
+    return HxGame::Installed;
 }
-
-bool hxInstallLocal(const std::string &root, const std::string &exe) {
-    if (!local_hx_start(root.c_str(), exe.c_str(), false)) return false;
-    TVPShioriLocalIndexLimit = 32u << 20; // matches LocalHx's LIMIT
-    TVPShioriHxReadIndex = localIndex;
-    TVPShioriHxHashName = hashName;
-    TVPShioriHxDecrypt = [](tjs_uint64, tjs_uint64 slot, tjs_uint64 offset, tjs_uint8 *data, tjs_uint size) {
-        local_hx_read(slot, offset, data, size);
-    };
-    return true;
-}
-#endif
 
 void hxUninstall() {
-#ifdef SHIORIKRKR_LOCAL_HX
-    TVPShioriLocalIndexLimit = 0;
-    local_hx_close();
-#endif
     TVPShioriHxReadIndex = nullptr;
     TVPShioriHxDecrypt = nullptr;
     TVPShioriHxHashName = nullptr;

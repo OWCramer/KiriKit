@@ -74,6 +74,8 @@ jobs:
             echo "::warning::Fetching failed; trying again in $wait seconds"
             sleep "$wait"
           done
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          cargo test --locked --manifest-path Engine/HxKeys/Cargo.toml --target-dir build/hx-keys
           Scripts/krkr2/build-framework.sh simulator device
 
       - name: Package

@@ -15,10 +15,11 @@ namespace shiorikrkr {
 /// false, why a malformed Hx section was refused; empty for a plain CxDec scheme).
 bool hxInstall(const CxScheme &scheme, void (*log)(const std::string &), std::string &line);
 
-#ifdef SHIORIKRKR_LOCAL_HX
-/// Install the local Hx hooks for this session after validating the primary archive.
-bool hxInstallLocal(const std::string &root, const std::string &exe);
-#endif
+/// The same for a game no scheme was given for, whose startup archive is `archive` in `root`:
+/// when that is Hx, the parameters come from the game's own executable, read as data (HxKeys/).
+enum class HxGame { NotHx, Installed, Unreadable };
+HxGame hxInstallFromGame(const std::string &root, const std::string &archive, const std::string &exe,
+                         void (*log)(const std::string &), std::string &line);
 
 /// Takes them away again (the game ended).
 void hxUninstall();

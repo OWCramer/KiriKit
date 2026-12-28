@@ -360,14 +360,9 @@ SHIORIKRKR_EXPORT int shiorikrkr_start(const shiorikrkr_config_t *config) {
     // Shiori's Metal compositor; SHIORIKRKR_RENDERER=software for krkr2's own (comparisons).
     const char *renderer = getenv("SHIORIKRKR_RENDERER");
     shiori::setConfigValue("renderer", renderer && *renderer ? renderer : "metal");
-    bool localHx = false;
     for (uint32_t i = 0; i < config->argument_count; ++i) {
         if (!config->arguments || !config->arguments[i]) continue;
         std::string option = config->arguments[i];
-        if (option == "-local-hx=1") {
-            localHx = true;
-            continue;
-        }
         if (option.empty() || option[0] != '-') continue;
         const size_t eq = option.find('=');
         if (eq == std::string::npos) shiori::setConfigValue(option.substr(1), "1");
@@ -399,14 +394,22 @@ SHIORIKRKR_EXPORT int shiorikrkr_start(const shiorikrkr_config_t *config) {
             hostLog("ShioriKrkr: CxDec scheme loaded");
         }
     }
-    // Only a host requesting local playback can select this reader. A supplied
-    // GARbro scheme always wins, including when a different scheme is needed.
-    if (localHx && !h.cx && !hasHx) {
-#ifdef SHIORIKRKR_LOCAL_HX
-        hasHx = shiorikrkr::hxInstallLocal(root, services.exeName);
-#endif
-        if (!hasHx) return SHIORIKRKR_ERROR_SCHEME;
-        hostLog("ShioriKrkr: local Hx reader ready");
+    // The game opens by its startup archive: data.xp3 when the folder has one, else the folder.
+    std::string project = root, startupArchive;
+    for (const char *name : {"data.xp3", "Data.xp3", "DATA.XP3"}) {
+        if (access((root + name).c_str(), R_OK) == 0) {
+            project = root + name;
+            startupArchive = name;
+            break;
+        }
+    }
+    // An Hx title with no scheme: its own executable has the parameters (Engine/HxKeys).
+    if (!h.cx && !hasHx && !startupArchive.empty()) {
+        std::string line;
+        const auto hx = shiorikrkr::hxInstallFromGame(root, startupArchive, services.exeName, hostLog, line);
+        if (!line.empty()) hostLog("ShioriKrkr: " + line);
+        if (hx == shiorikrkr::HxGame::Unreadable) return SHIORIKRKR_ERROR_SCHEME;
+        hasHx = hx == shiorikrkr::HxGame::Installed;
     }
     // NEKO WORKs archives (NEKOPARA): their key comes from their own PNG and Ogg entries.
     if (!h.cx && !hasHx) {
@@ -418,14 +421,6 @@ SHIORIKRKR_EXPORT int shiorikrkr_start(const shiorikrkr_config_t *config) {
         if (!line.empty()) hostLog("ShioriKrkr: " + line);
     }
 
-    // The game opens by its startup archive: data.xp3 when the folder has one, else the folder.
-    std::string project = root;
-    for (const char *name : {"data.xp3", "Data.xp3", "DATA.XP3"}) {
-        if (access((root + name).c_str(), R_OK) == 0) {
-            project = root + name;
-            break;
-        }
-    }
     h.argumentStorage = {root + services.exeName, project};
     h.argv.clear();
     for (auto &argument : h.argumentStorage) h.argv.push_back(argument.data());
