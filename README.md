@@ -11,9 +11,21 @@ It plays games you own. No game content, and no game-specific keys, are included
 - `Sources/KiriKit`: the E-mote character player, on [CatSystemKit](https://github.com/OWCramer/CatSystemKit)'s renderer.
 - `Scripts/krkr2`: fetch, patches, build and the Mac harness.
 
+## Using it
+
+Add `https://github.com/OWCramer/KiriKit.git` in Xcode or in a `Package.swift`. The engine is prebuilt for iOS and the iOS simulator (arm64), so nothing else is needed.
+
+- `CKiriKit`: the C interface (`shiorikrkr.h`) and the loader (`shiorikrkr_load`).
+- `KiriKit`: the E-mote player the engine asks the app for.
+- `ShioriKrkr`: the engine, `ShioriKrkr.framework`.
+
+An app that links `ShioriKrkr` loads the whole engine when it launches. Shiori embeds the framework without linking it and opens it with `shiorikrkr_load` when a game starts. Xcode can't do that with a package's library, so Shiori downloads `ShioriKrkr.xcframework.zip` from the [release](https://github.com/OWCramer/KiriKit/releases) itself.
+
 ## Building
 
-Needs Xcode 26 or later, CMake and Ninja, and FFmpeg built by [Shiori](https://github.com/OWCramer/shiori)'s `Scripts/ffmpeg` in a checkout beside this one (or `SHIORI_FFMPEG=<path to that checkout>`).
+Only needed to change the engine: the package uses `Vendor/ShioriKrkr.xcframework` instead of the released one when it's there.
+
+Needs Xcode 26 or later, CMake, Ninja, NASM and Bison 3.8 or later. FFmpeg comes built from [shiori-ffmpeg](https://github.com/OWCramer/shiori-ffmpeg); the Mac harness needs a checkout of it beside this one, and `SHIORI_FFMPEG=<checkout>` builds against your own.
 
 ```sh
 Scripts/krkr2/fetch.sh             # krkr2, krkrsdl3 and wamsoft plug-ins at pinned commits, Shiori's patches, vcpkg dependencies
@@ -21,7 +33,7 @@ Scripts/krkr2/build-framework.sh   # Mac harness, simulator and device; Vendor/S
 Scripts/krkr2/run-harness.sh <game folder> <work folder>
 ```
 
-The Swift package (`CKiriKit`, `KiriKit`) is what the app depends on; the framework is copied into the app's `Vendor/`.
+To release, run the Release workflow with a version: it builds the engine, writes its checksum into `Package.swift`, and publishes it with the source it was built from.
 
 ## Licences
 
@@ -34,4 +46,4 @@ KiriKit's own code is under the [Mozilla Public License 2.0](LICENSE). It contai
 | [krkrsdl3](https://github.com/OWCramer/krkrsdl3) (a copy; the original is gone) plug-ins (PackinOne, lzfs, gfxEffect, LayerExDraw) | KiriKiri licence + krkrsdl3's publish-your-changes term (met by `Scripts/krkr2/patches/krkrsdl3`) |
 | [GARbro](https://github.com/crskycode/GARbro) Cx and Hx algorithms (`Engine/cx_decrypt.*`, `Engine/shiori_hx.*`) | MIT, Copyright (C) 2014-2018 morkt |
 | vcpkg dependencies: oniguruma, zlib, libpng, libwebp, libjpeg-turbo, libvorbis, opusfile, FreeType, plutovg, fmt, spdlog, lz4, xxHash, uchardet | BSD / IJG / FTL / MIT / zlib; uchardet used under MPL-1.1 |
-| FFmpeg n8.0.3 (built by Shiori's `Scripts/ffmpeg`) | LGPL-2.1+, linked statically; rebuild and relink with those scripts |
+| FFmpeg n8.0.3 (built by [shiori-ffmpeg](https://github.com/OWCramer/shiori-ffmpeg)) | LGPL-2.1+, linked statically; rebuild and relink with those scripts |
