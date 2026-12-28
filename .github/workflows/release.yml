@@ -66,7 +66,14 @@ jobs:
           brew install bison
           bison=$(brew --prefix bison)
           export PATH="$bison/bin:$PATH"
-          Scripts/krkr2/fetch.sh arm64-ios arm64-ios-simulator
+          # FreeType's server sometimes turns GitHub's runners away for a while (429). What a try
+          # already built is kept for the next.
+          for wait in 60 180 300 0; do
+            if Scripts/krkr2/fetch.sh arm64-ios arm64-ios-simulator; then break; fi
+            if [ "$wait" = 0 ]; then exit 1; fi
+            echo "::warning::Fetching failed; trying again in $wait seconds"
+            sleep "$wait"
+          done
           Scripts/krkr2/build-framework.sh simulator device
 
       - name: Package
