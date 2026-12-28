@@ -44,6 +44,6 @@ let package = Package(
         // Written by the Release workflow.
         builtLibrary("ShioriKrkr",
                      version: "0.1.4",
-                     checksum: "0000000000000000000000000000000000000000000000000000000000000000"),
+                     checksum: "41858bbbb077e0a768994653e2a120792bc3dbd0f27d4de87ee4cab14575d5cd"),
     ]
 )
