@@ -11,7 +11,9 @@
 #   - krkrsdl3 at a pinned commit: the few plug-ins with no other source (PackinOne, lzfs,
 #     gfxEffect, LayerExDraw on plutovg; KiriKiri licence plus its publish-your-changes term);
 #   - wamsoft's plug-in repositories (KiriKiri licence), pinned;
-#   - vcpkg, and the dependencies it builds for each slice.
+#   - vcpkg, and the dependencies it builds for each slice;
+#   - FFmpeg, built by github.com/OWCramer/shiori-ffmpeg, unless SHIORI_FFMPEG names a checkout
+#     of that repository to use instead.
 #
 #   Scripts/krkr2/fetch.sh            # all three slices
 #   Scripts/krkr2/fetch.sh arm64-osx  # one slice
@@ -29,6 +31,9 @@ KRKRSDL3_URL=https://github.com/OWCramer/krkrsdl3
 KRKRSDL3_COMMIT=bcaa9d3efd429446adc0a578a232e2d919a2a4ab   # 2026-09-30
 VCPKG_URL=https://github.com/microsoft/vcpkg
 VCPKG_COMMIT=${VCPKG_COMMIT:-e456309491fd875487bf02b8a0dca76c1b1b00cc}   # 2026-10-10
+
+FFMPEG_VERSION=0.1.0
+FFMPEG_SHA256=7cb14c41f794220f71b3fded535666d40e8584f58d988b51474b2fd2cdba7e23
 
 checkout() { # dir url commit patch
     local dir=$1 url=$2 commit=$3 patch=$4
@@ -63,6 +68,16 @@ wamsoft/layerExImage c8e9e71f5ce475340732888ddda7270f77e19122
 wamsoft/layerExRaster a4c9be0c7510cca552e27c0c3e931b2eaee399af
 wamsoft/shrinkCopy 007fbba3b3531b476d6b97e7ee80553868f31b2d
 PINS
+
+if [ -z "${SHIORI_FFMPEG:-}" ] && [ "$(cat "$VENDOR/ShioriFFmpeg.xcframework/.version" 2>/dev/null)" != "$FFMPEG_SHA256" ]; then
+    zip=$(mktemp)
+    curl -fsSL --retry 3 -o "$zip" "https://github.com/OWCramer/shiori-ffmpeg/releases/download/$FFMPEG_VERSION/ShioriFFmpeg.xcframework.zip"
+    echo "$FFMPEG_SHA256  $zip" | shasum -a 256 -c - >/dev/null
+    rm -rf "$VENDOR/ShioriFFmpeg.xcframework"
+    ditto -x -k "$zip" "$VENDOR"
+    echo "$FFMPEG_SHA256" > "$VENDOR/ShioriFFmpeg.xcframework/.version"
+    rm -f "$zip"
+fi
 
 if [ ! -x "$VENDOR/vcpkg/vcpkg" ]; then
     [ -d "$VENDOR/vcpkg/.git" ] || git clone "$VCPKG_URL" "$VENDOR/vcpkg"
