@@ -24,8 +24,9 @@ VENDOR="$ROOT/Vendor"
 
 KRKR2_URL=https://github.com/2468785842/krkr2
 KRKR2_COMMIT=3ac366c439a142f1712ed3059cb80184cb102dbf   # 2025-09-21
-KRKRSDL3_URL=https://github.com/krkrsdl3/krkrsdl3
-KRKRSDL3_COMMIT=358b0469bd41ffd2fc8cc08bcaa1e205e817aff9   # 2026-09-30
+# krkrsdl3/krkrsdl3 was deleted in December 2026. This is its commit 358b046, file for file.
+KRKRSDL3_URL=https://github.com/OWCramer/krkrsdl3
+KRKRSDL3_COMMIT=bcaa9d3efd429446adc0a578a232e2d919a2a4ab   # 2026-09-30
 VCPKG_URL=https://github.com/microsoft/vcpkg
 VCPKG_COMMIT=${VCPKG_COMMIT:-e456309491fd875487bf02b8a0dca76c1b1b00cc}   # 2026-10-10
 
