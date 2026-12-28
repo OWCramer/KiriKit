@@ -1,0 +1,127 @@
+name: Release
+
+# Builds ShioriKrkr.xcframework. Run by hand with a version, it releases it too: Package.swift gets
+# the version and checksum, and the tagged release carries the library and the source it was
+# built from. Pull requests that touch the build only build it.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, e.g. 0.2.0
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - Engine/**
+      - Scripts/**
+      - Package.swift
+      - .github/workflows/release.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build
+    runs-on: xcode-27
+    timeout-minutes: 120
+    env:
+      # Xcode 27.1, as in Shiori's own releases.
+      XCODE_BUILD: 27A9275
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Check the version
+        if: inputs.version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a version: $VERSION"; exit 1; }
+          if git ls-remote --exit-code origin "refs/tags/$VERSION"; then echo "::error::$VERSION exists"; exit 1; fi
+
+      - name: Select Xcode
+        run: |
+          for app in /Applications/Xcode*.app; do
+            build=$(/usr/libexec/PlistBuddy -c 'Print :ProductBuildVersion' "$app/Contents/version.plist")
+            if [ "$build" = "$XCODE_BUILD" ]; then found=$(cd "$app" && pwd -P); fi
+          done
+          if [ -z "${found:-}" ]; then echo "::error::No Xcode $XCODE_BUILD on this image"; exit 1; fi
+          if [ "$found" != /Applications/Xcode.app ]; then
+            sudo rm -f /Applications/Xcode.app
+            sudo ln -s "$found" /Applications/Xcode.app
+          fi
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          xcodebuild -version
+
+      - name: Build
+        run: |
+          for tool in cmake ninja nasm; do command -v "$tool" || brew install "$tool"; done
+          # Apple's bison is too old for the TJS grammar.
+          brew install bison
+          bison=$(brew --prefix bison)
+          export PATH="$bison/bin:$PATH"
+          # FreeType's server sometimes turns GitHub's runners away for a while (429). What a try
+          # already built is kept for the next.
+          for wait in 60 180 300 0; do
+            if Scripts/krkr2/fetch.sh arm64-ios arm64-ios-simulator; then break; fi
+            if [ "$wait" = 0 ]; then exit 1; fi
+            echo "::warning::Fetching failed; trying again in $wait seconds"
+            sleep "$wait"
+          done
+          Scripts/krkr2/build-framework.sh simulator device
+
+      - name: Package
+        run: |
+          mkdir -p dist
+          ditto -c -k --norsrc --keepParent Vendor/ShioriKrkr.xcframework dist/ShioriKrkr.xcframework.zip
+          tar -cJf dist/KiriKit-sources.tar.xz --exclude .git --exclude target Vendor/krkr2 Vendor/krkrsdl3 Vendor/upstream-plugins Engine Scripts
+          ls -lh dist
+
+      - name: Check the package
+        run: swift package describe > /dev/null
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Release
+    needs: build
+    if: inputs.version && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: dist
+          path: dist
+      - name: Tag and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          checksum=$(sha256sum dist/ShioriKrkr.xcframework.zip | cut -d' ' -f1)
+          sed -i -E -e "s/version: \"[0-9.]+\"/version: \"$VERSION\"/" \
+            -e "s/checksum: \"[0-9a-f]{64}\"/checksum: \"$checksum\"/" Package.swift
+          grep -q "version: \"$VERSION\"" Package.swift
+          grep -q "checksum: \"$checksum\"" Package.swift
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Release $VERSION" Package.swift
+          # Fails if main moved since the build: run it again.
+          git push origin HEAD:main
+          # Published with its files attached, so the tag never names a missing one.
+          gh release create "$VERSION" dist/* --target "$(git rev-parse HEAD)" --title "$VERSION" --generate-notes

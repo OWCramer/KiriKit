@@ -14,9 +14,11 @@ set -euo pipefail
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 ENGINE="$ROOT/Engine"
-# FFmpeg: built by github.com/OWCramer/shiori (Scripts/ffmpeg), checked out beside this repository.
-FFMPEG="${SHIORI_FFMPEG:-$ROOT/../shiori}"
 VENDOR="$ROOT/Vendor"
+# FFmpeg: the library fetch.sh downloaded, or SHIORI_FFMPEG's build of it. The macOS slice always
+# needs a checkout of github.com/OWCramer/shiori-ffmpeg, beside this repository by default.
+FFMPEG="${SHIORI_FFMPEG:-$ROOT/../shiori-ffmpeg}"
+FFMPEG_IOS="${SHIORI_FFMPEG:-$ROOT}/Vendor/ShioriFFmpeg.xcframework"
 WORK="$ROOT/build/shiorikrkr"
 NAME=ShioriKrkr
 MIN_IOS=17.0
@@ -59,8 +61,8 @@ make_framework() { # slice platform
     mkdir -p "$framework"
     cp "$WORK/$slice/lib$NAME.dylib" "$framework/$NAME"
     install_name_tool -id "@rpath/$NAME.framework/$NAME" "$framework/$NAME"
-    # The debug symbols go to Vendor/ShioriKrkr.dSYM/<slice> (crash logs from the shipped,
-    # stripped binary symbolicate against it; the archive script copies it in).
+    # The debug symbols go to Vendor/ShioriKrkr.dSYM/<slice>. The device's go in the xcframework
+    # too, so Xcode adds them to an app's archive and its crash logs symbolicate.
     mkdir -p "$VENDOR/ShioriKrkr.dSYM/$slice"
     rm -rf "$VENDOR/ShioriKrkr.dSYM/$slice/$NAME.framework.dSYM"
     dsymutil "$framework/$NAME" -o "$VENDOR/ShioriKrkr.dSYM/$slice/$NAME.framework.dSYM"
@@ -97,24 +99,25 @@ for slice in "${SLICES[@]}"; do
     simulator)
         configure_and_build simulator arm64-ios-simulator -DCMAKE_SYSTEM_NAME=iOS \
             -DCMAKE_OSX_SYSROOT=iphonesimulator -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=$MIN_IOS \
-            -DFFMPEG_INCLUDE="$FFMPEG/Vendor/ShioriFFmpeg.xcframework/ios-arm64-simulator/Headers" \
-            -DFFMPEG_LIBRARY="$FFMPEG/Vendor/ShioriFFmpeg.xcframework/ios-arm64-simulator/libffmpeg.a"
+            -DFFMPEG_INCLUDE="$FFMPEG_IOS/ios-arm64-simulator/Headers" \
+            -DFFMPEG_LIBRARY="$FFMPEG_IOS/ios-arm64-simulator/libffmpeg.a"
         make_framework simulator iPhoneSimulator
         built+=(-framework "$WORK/frameworks/simulator/$NAME.framework")
         ;;
     device)
         configure_and_build device arm64-ios -DCMAKE_SYSTEM_NAME=iOS \
             -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=$MIN_IOS \
-            -DFFMPEG_INCLUDE="$FFMPEG/Vendor/ShioriFFmpeg.xcframework/ios-arm64/Headers" \
-            -DFFMPEG_LIBRARY="$FFMPEG/Vendor/ShioriFFmpeg.xcframework/ios-arm64/libffmpeg.a"
+            -DFFMPEG_INCLUDE="$FFMPEG_IOS/ios-arm64/Headers" \
+            -DFFMPEG_LIBRARY="$FFMPEG_IOS/ios-arm64/libffmpeg.a"
         make_framework device iPhoneOS
-        built+=(-framework "$WORK/frameworks/device/$NAME.framework")
+        built+=(-framework "$WORK/frameworks/device/$NAME.framework"
+                -debug-symbols "$VENDOR/ShioriKrkr.dSYM/device/$NAME.framework.dSYM")
         ;;
     *) echo "unknown slice $slice" >&2; exit 2 ;;
     esac
 done
 
-if [ ${#built[@]} -eq 4 ]; then
+if [ ${#built[@]} -eq 6 ]; then
     rm -rf "$VENDOR/$NAME.xcframework"
     xcodebuild -create-xcframework "${built[@]}" -output "$VENDOR/$NAME.xcframework"
     for framework in "$VENDOR/$NAME.xcframework"/*/"$NAME.framework"; do
