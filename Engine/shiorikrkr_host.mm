@@ -139,6 +139,14 @@ void installLoggers() {
     spdlog::set_default_logger(std::make_shared<spdlog::logger>("shiori", sink));
 }
 
+void resetArchiveFilters(Host &h) {
+    TVPXP3FilterOnlyFlaggedMembers = false;
+    TVPSetXP3ArchiveExtractionFilter(nullptr);
+    shiorikrkr::hxUninstall();
+    h.cx.reset();
+    h.neko = {};
+}
+
 // XP3 extraction filter: called for every block read from an archive member, with the
 // member's adlr hash and the block's offset in the member.
 void xp3Filter(tTVPXP3ExtractionFilterInfo *info, tTJSVariant *) {
@@ -361,9 +369,7 @@ SHIORIKRKR_EXPORT int shiorikrkr_start(const shiorikrkr_config_t *config) {
         else shiori::setConfigValue(option.substr(1, eq - 1), option.substr(eq + 1));
     }
 
-    TVPXP3FilterOnlyFlaggedMembers = false;
-    TVPSetXP3ArchiveExtractionFilter(nullptr);
-    shiorikrkr::hxUninstall();
+    resetArchiveFilters(h);
     bool hasHx = false;
     if (config->cx_scheme_path && *config->cx_scheme_path) {
         shiorikrkr::CxScheme scheme;
@@ -388,8 +394,24 @@ SHIORIKRKR_EXPORT int shiorikrkr_start(const shiorikrkr_config_t *config) {
             hostLog("ShioriKrkr: CxDec scheme loaded");
         }
     }
+    // The game opens by its startup archive: data.xp3 when the folder has one, else the folder.
+    std::string project = root, startupArchive;
+    for (const char *name : {"data.xp3", "Data.xp3", "DATA.XP3"}) {
+        if (access((root + name).c_str(), R_OK) == 0) {
+            project = root + name;
+            startupArchive = name;
+            break;
+        }
+    }
+    // An Hx title with no scheme: its own executable has the parameters (shiori_hx_keys.h).
+    if (!h.cx && !hasHx && !startupArchive.empty()) {
+        std::string line;
+        const auto hx = shiorikrkr::hxInstallFromGame(root, startupArchive, services.exeName, hostLog, line);
+        if (!line.empty()) hostLog("ShioriKrkr: " + line);
+        if (hx == shiorikrkr::HxGame::Unreadable) return SHIORIKRKR_ERROR_SCHEME;
+        hasHx = hx == shiorikrkr::HxGame::Found;
+    }
     // NEKO WORKs archives (NEKOPARA): their key comes from their own PNG and Ogg entries.
-    h.neko = {};
     if (!h.cx && !hasHx) {
         std::string line;
         if (shiorikrkr::detectNekoWorksKey(root, h.neko, line)) {
@@ -399,14 +421,6 @@ SHIORIKRKR_EXPORT int shiorikrkr_start(const shiorikrkr_config_t *config) {
         if (!line.empty()) hostLog("ShioriKrkr: " + line);
     }
 
-    // The game opens by its startup archive: data.xp3 when the folder has one, else the folder.
-    std::string project = root;
-    for (const char *name : {"data.xp3", "Data.xp3", "DATA.XP3"}) {
-        if (access((root + name).c_str(), R_OK) == 0) {
-            project = root + name;
-            break;
-        }
-    }
     h.argumentStorage = {root + services.exeName, project};
     h.argv.clear();
     for (auto &argument : h.argumentStorage) h.argv.push_back(argument.data());
@@ -438,6 +452,8 @@ SHIORIKRKR_EXPORT int shiorikrkr_start(const shiorikrkr_config_t *config) {
     (void)ok;
     if (shiori::exitRequested() && !shiori::mainWindowLayer()) {
         hostLog("ShioriKrkr: startup failed");
+        // stop() only tears down sessions that reached h.started.
+        resetArchiveFilters(h);
         return SHIORIKRKR_ERROR_START;
     }
     h.started = true;
@@ -801,11 +817,7 @@ SHIORIKRKR_EXPORT void shiorikrkr_stop(void) {
     h.cursorFiles.clear();
     h.input.clear();
     h.cursor = 0;
-    TVPXP3FilterOnlyFlaggedMembers = false;
-    TVPSetXP3ArchiveExtractionFilter(nullptr);
-    shiorikrkr::hxUninstall();
-    h.cx.reset();
-    h.neko = {};
+    resetArchiveFilters(h);
     h.started = false;
     h.finished = true;
 }

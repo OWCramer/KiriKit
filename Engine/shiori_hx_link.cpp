@@ -12,6 +12,7 @@
 #include "tjsCommHead.h"
 #include "XP3Archive.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -105,6 +106,16 @@ void decrypt(tjs_uint64 id, tjs_uint64 key, tjs_uint64 offset, tjs_uint8 *buffer
         .decrypt(offset, buffer, size);
 }
 
+void install(std::unique_ptr<HxState> s, void (*log)(const std::string &)) {
+    s->cx.random = s->hx.randomType == 0 ? 1 : 2;
+    s->decryptor = std::make_unique<shiorikrkr::CxDecryptor>(s->cx);
+    state() = std::move(s);
+    hxLog = log;
+    TVPShioriHxReadIndex = readIndex;
+    TVPShioriHxDecrypt = decrypt;
+    TVPShioriHxHashName = hashName;
+}
+
 } // namespace
 
 namespace shiorikrkr {
@@ -118,16 +129,23 @@ bool hxInstall(const CxScheme &scheme, void (*log)(const std::string &), std::st
         return false;
     }
     s->cx = scheme;
-    s->cx.random = s->hx.randomType == 0 ? 1 : 2;
-    s->decryptor = std::make_unique<CxDecryptor>(s->cx);
     line = "Hx scheme loaded (" + std::to_string(s->hx.archiveKeys.size()) + " archive keys, " +
            std::to_string(s->hx.fileNames.size()) + " file names)";
-    state() = std::move(s);
-    hxLog = log;
-    TVPShioriHxReadIndex = readIndex;
-    TVPShioriHxDecrypt = decrypt;
-    TVPShioriHxHashName = hashName;
+    install(std::move(s), log);
     return true;
+}
+
+HxGame hxInstallFromGame(const std::string &root, const std::string &archive, const std::string &exe,
+                         void (*log)(const std::string &), std::string &line) {
+    hxUninstall();
+    auto s = std::make_unique<HxState>();
+    std::string error;
+    const HxGame found = hxReadGame(root, archive, exe, s->cx, s->hx, error);
+    if (found == HxGame::Unreadable) line = "no Hx keys from the game's executable: " + error;
+    if (found != HxGame::Found) return found;
+    line = "Hx keys read from " + exe;
+    install(std::move(s), log);
+    return HxGame::Found;
 }
 
 void hxUninstall() {

@@ -86,7 +86,8 @@ typedef struct shiorikrkr_config {
      * game's saves/ folder). */
     const char *game_root;
     /* The PC executable's name in game_root (e.g. "KARAKARA2.exe"), so System.exePath and
-     * exeName read as the game expects. Never opened. NULL: "game.exe". */
+     * exeName read as the game expects. NULL: "game.exe". Never run; read as data when the
+     * archives are Hx and cx_scheme_path is NULL, for their keys. */
     const char *exe_name;
     /* A CxDec scheme in Shiori's SHCX layout (GARbroDatabase.swift), or NULL. Archive reads
      * are then decrypted in memory, never written out. */
@@ -108,7 +109,8 @@ typedef struct shiorikrkr_config {
 enum {
     SHIORIKRKR_OK = 0,
     SHIORIKRKR_ERROR_ARGUMENTS = 1,   /* config missing or game_root not found */
-    SHIORIKRKR_ERROR_SCHEME = 2,      /* cx_scheme_path given but unreadable */
+    SHIORIKRKR_ERROR_SCHEME = 2,      /* cx_scheme_path given but unreadable, or none
+                                       * given for Hx archives exe_name doesn't open */
     SHIORIKRKR_ERROR_START = 3,       /* the engine or the game's startup failed */
     SHIORIKRKR_ERROR_STATE = 4,       /* already started, or not started */
 };

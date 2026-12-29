@@ -7,9 +7,9 @@
 // An Hx archive's File entries carry numbered names; its Hxv4 chunk points at an index,
 // encrypted with ChaCha20 and compressed, that gives each entry its directory and file name
 // hashes and its file key. Each entry is decrypted with a filter built from that key through
-// the title's CxDec program (cx_decrypt.h). Keys come only from GARbro's public database
-// (the SHCX v2 Hx section, GARbroDatabase.swift / garbro-cx.py), never from the executable;
-// everything is decrypted in memory.
+// the title's CxDec program (cx_decrypt.h). Keys come from GARbro's public database (the
+// SHCX v2 Hx section, GARbroDatabase.swift / garbro-cx.py) or, for a title it doesn't have, from
+// the game's own executable, read as data (shiori_hx_keys.h); everything is decrypted in memory.
 #pragma once
 
 #include "cx_decrypt.h"
@@ -59,6 +59,9 @@ bool hxReadIndex(const HxScheme &scheme, const std::string &archiveName, const u
 /// The name an Hx archive's File entry carries for an index entry: the id in 14-bit groups,
 /// each as U+5000 + group, low group first.
 std::u16string hxEntryName(uint64_t id);
+
+/// ChaCha's block function (RFC 8439, 2.3) on a whole state.
+void chachaBlock(const uint32_t state[16], uint8_t out[64], int rounds = 20);
 
 // The index's name hashes (published facts about Hx, written here from the algorithms'
 // specifications: see README.md (Licences)). Both hash UTF-16LE text followed by "xp3hnp".

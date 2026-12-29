@@ -11,6 +11,7 @@
 #   - krkrsdl3 at a pinned commit: the few plug-ins with no other source (PackinOne, lzfs,
 #     gfxEffect, LayerExDraw on plutovg; KiriKiri licence plus its publish-your-changes term);
 #   - wamsoft's plug-in repositories (KiriKiri licence), pinned;
+#   - Monocypher (BSD-2-Clause or CC0) at version 4.0.3;
 #   - vcpkg, and the dependencies it builds for each slice;
 #   - FFmpeg, built by github.com/OWCramer/shiori-ffmpeg, unless SHIORI_FFMPEG names a checkout
 #     of that repository to use instead.
@@ -29,6 +30,8 @@ KRKR2_COMMIT=3ac366c439a142f1712ed3059cb80184cb102dbf   # 2025-09-21
 # krkrsdl3/krkrsdl3 was deleted in December 2026. This is its commit 358b046, file for file.
 KRKRSDL3_URL=https://github.com/OWCramer/krkrsdl3
 KRKRSDL3_COMMIT=bcaa9d3efd429446adc0a578a232e2d919a2a4ab   # 2026-09-30
+MONOCYPHER_URL=https://github.com/LoupVaillant/Monocypher
+MONOCYPHER_COMMIT=ab2b16dd619ad5f6979a4fbe69cfa324a6fcc35f   # 4.0.3
 VCPKG_URL=https://github.com/microsoft/vcpkg
 VCPKG_COMMIT=${VCPKG_COMMIT:-e456309491fd875487bf02b8a0dca76c1b1b00cc}   # 2026-10-10
 
@@ -68,6 +71,8 @@ wamsoft/layerExImage c8e9e71f5ce475340732888ddda7270f77e19122
 wamsoft/layerExRaster a4c9be0c7510cca552e27c0c3e931b2eaee399af
 wamsoft/shrinkCopy 007fbba3b3531b476d6b97e7ee80553868f31b2d
 PINS
+
+checkout "$VENDOR/monocypher" "$MONOCYPHER_URL" "$MONOCYPHER_COMMIT" ""
 
 if [ -z "${SHIORI_FFMPEG:-}" ] && [ "$(cat "$VENDOR/ShioriFFmpeg.xcframework/.version" 2>/dev/null)" != "$FFMPEG_SHA256" ]; then
     zip=$(mktemp)
