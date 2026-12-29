@@ -5,8 +5,8 @@
 // KiriKiri CxDec archive decryption, the algorithm of GARbro's CxEncryption (MIT,
 // Copyright (C) 2014-2016 morkt; see README.md (Licences)) written for ShioriKrkr. Decrypts in
 // memory only, from a scheme the host builds out of GARbro's database (SHCX layout,
-// App/Sources/Engines/KiriKiri/GARbroDatabase.swift); nothing is read from the game's
-// executable.
+// App/Sources/Engines/KiriKiri/GARbroDatabase.swift) or, for an Hx title it doesn't have, one
+// shiori_hx_keys.h reads.
 #pragma once
 
 #include <array>

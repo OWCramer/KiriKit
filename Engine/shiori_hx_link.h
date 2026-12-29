@@ -5,6 +5,7 @@
 #pragma once
 
 #include "cx_decrypt.h"
+#include "shiori_hx_keys.h"
 
 #include <string>
 
@@ -16,8 +17,8 @@ namespace shiorikrkr {
 bool hxInstall(const CxScheme &scheme, void (*log)(const std::string &), std::string &line);
 
 /// The same for a game no scheme was given for, whose startup archive is `archive` in `root`:
-/// when that is Hx, the parameters come from the game's own executable, read as data (HxKeys/).
-enum class HxGame { NotHx, Installed, Unreadable };
+/// when that is Hx, the parameters come from the game's own executable, read as data
+/// (shiori_hx_keys.h).
 HxGame hxInstallFromGame(const std::string &root, const std::string &archive, const std::string &exe,
                          void (*log)(const std::string &), std::string &line);
 

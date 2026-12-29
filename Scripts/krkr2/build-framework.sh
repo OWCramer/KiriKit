@@ -5,8 +5,7 @@
 #
 # Builds Shiori's own KiriKiri engine (krkr2's core + Engine/) per slice
 # and packs the iOS slices as Vendor/ShioriKrkr.xcframework (one dynamic framework each,
-# exporting only shiorikrkr.h). The macOS slice is the harness's. Run fetch.sh first. Needs Rust
-# (rustup) for Engine/HxKeys.
+# exporting only shiorikrkr.h). The macOS slice is the harness's. Run fetch.sh first.
 #
 #   Scripts/krkr2/build-framework.sh            # macOS harness, simulator, device, xcframework
 #   Scripts/krkr2/build-framework.sh macos      # just the harness
@@ -27,12 +26,9 @@ MIN_IOS=17.0
 SLICES=("$@")
 [ ${#SLICES[@]} -gt 0 ] || SLICES=(macos simulator device)
 
-configure_and_build() { # slice triplet rust-target extra-args...
-    local slice=$1 triplet=$2 rust=$3
-    shift 3
-    IPHONEOS_DEPLOYMENT_TARGET=$MIN_IOS MACOSX_DEPLOYMENT_TARGET=13.0 \
-        cargo build --locked --release --target "$rust" \
-        --manifest-path "$ENGINE/HxKeys/Cargo.toml" --target-dir "$ROOT/build/hx-keys"
+configure_and_build() { # slice triplet extra-args...
+    local slice=$1 triplet=$2
+    shift 2
     echo "== $slice ($triplet)"
     cmake -S "$ENGINE" -B "$WORK/$slice" -G Ninja \
         -DCMAKE_BUILD_TYPE=RelWithDebInfo \
@@ -41,7 +37,6 @@ configure_and_build() { # slice triplet rust-target extra-args...
         -DVCPKG_INSTALLED_DIR="$VENDOR/krkr2-deps/$triplet" \
         -DVCPKG_MANIFEST_MODE=OFF \
         -DVENDOR="$VENDOR" \
-        -DHX_KEYS_LIBRARY="$ROOT/build/hx-keys/$rust/release/libkirikit_hx_keys.a" \
         "$@" > "$WORK/$slice.configure.log"
     cmake --build "$WORK/$slice" --parallel ${SHIORIKRKR_TARGET:+--target $SHIORIKRKR_TARGET}
 }
@@ -83,13 +78,13 @@ for slice in "${SLICES[@]}"; do
     case $slice in
     macos)
         [ -f "$FFMPEG/build/ffmpeg-macos/install/lib/libffmpeg.a" ] || "$FFMPEG/Scripts/ffmpeg/build-ffmpeg-macos.sh"
-        configure_and_build macos arm64-osx aarch64-apple-darwin -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
+        configure_and_build macos arm64-osx -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
             -DFFMPEG_INCLUDE="$FFMPEG/build/ffmpeg-macos/install/include" \
             -DFFMPEG_LIBRARY="$FFMPEG/build/ffmpeg-macos/install/lib/libffmpeg.a"
         echo "== harness: $WORK/macos/shiorikrkr-harness"
         ;;
     simulator)
-        configure_and_build simulator arm64-ios-simulator aarch64-apple-ios-sim -DCMAKE_SYSTEM_NAME=iOS \
+        configure_and_build simulator arm64-ios-simulator -DCMAKE_SYSTEM_NAME=iOS \
             -DCMAKE_OSX_SYSROOT=iphonesimulator -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=$MIN_IOS \
             -DFFMPEG_INCLUDE="$FFMPEG_IOS/ios-arm64-simulator/Headers" \
             -DFFMPEG_LIBRARY="$FFMPEG_IOS/ios-arm64-simulator/libffmpeg.a"
@@ -97,7 +92,7 @@ for slice in "${SLICES[@]}"; do
         built+=(-framework "$WORK/frameworks/simulator/$NAME.framework")
         ;;
     device)
-        configure_and_build device arm64-ios aarch64-apple-ios -DCMAKE_SYSTEM_NAME=iOS \
+        configure_and_build device arm64-ios -DCMAKE_SYSTEM_NAME=iOS \
             -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=$MIN_IOS \
             -DFFMPEG_INCLUDE="$FFMPEG_IOS/ios-arm64/Headers" \
             -DFFMPEG_LIBRARY="$FFMPEG_IOS/ios-arm64/libffmpeg.a"

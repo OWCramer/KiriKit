@@ -44,7 +44,9 @@ std::string hex(const uint8_t *p, size_t n) {
 
 uint32_t rotl(uint32_t v, int n) { return (v << n) | (v >> (32 - n)); }
 
-void chachaBlock(const uint32_t in[16], uint8_t out[64]) {
+} // namespace
+
+void chachaBlock(const uint32_t in[16], uint8_t out[64], int rounds) {
     uint32_t z[16];
     std::memcpy(z, in, sizeof z);
     auto quarter = [&](int a, int b, int c, int d) {
@@ -53,7 +55,7 @@ void chachaBlock(const uint32_t in[16], uint8_t out[64]) {
         z[a] += z[b]; z[d] = rotl(z[d] ^ z[a], 8);
         z[c] += z[d]; z[b] = rotl(z[b] ^ z[c], 7);
     };
-    for (int i = 0; i < 10; ++i) {
+    for (int i = 0; i < rounds; i += 2) {
         quarter(0, 4, 8, 12); quarter(1, 5, 9, 13); quarter(2, 6, 10, 14); quarter(3, 7, 11, 15);
         quarter(0, 5, 10, 15); quarter(1, 6, 11, 12); quarter(2, 7, 8, 13); quarter(3, 4, 9, 14);
     }
@@ -63,6 +65,8 @@ void chachaBlock(const uint32_t in[16], uint8_t out[64]) {
         out[4 * i + 2] = uint8_t(v >> 16); out[4 * i + 3] = uint8_t(v >> 24);
     }
 }
+
+namespace {
 
 std::vector<uint8_t> chacha(const HxIndexKey &key, const uint8_t *data, size_t size) {
     static const char constant[] = "expand 32-byte k";

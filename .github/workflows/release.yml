@@ -74,15 +74,14 @@ jobs:
             echo "::warning::Fetching failed; trying again in $wait seconds"
             sleep "$wait"
           done
-          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-          cargo test --locked --manifest-path Engine/HxKeys/Cargo.toml --target-dir build/hx-keys
+          Scripts/krkr2/test-hx-keys.sh
           Scripts/krkr2/build-framework.sh simulator device
 
       - name: Package
         run: |
           mkdir -p dist
           ditto -c -k --norsrc --keepParent Vendor/ShioriKrkr.xcframework dist/ShioriKrkr.xcframework.zip
-          tar -cJf dist/KiriKit-sources.tar.xz --exclude .git --exclude target Vendor/krkr2 Vendor/krkrsdl3 Vendor/upstream-plugins Engine Scripts
+          tar -cJf dist/KiriKit-sources.tar.xz --exclude .git --exclude target Vendor/krkr2 Vendor/krkrsdl3 Vendor/upstream-plugins Vendor/monocypher Engine Scripts
           ls -lh dist
 
       - name: Check the package

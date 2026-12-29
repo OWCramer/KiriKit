@@ -403,13 +403,13 @@ SHIORIKRKR_EXPORT int shiorikrkr_start(const shiorikrkr_config_t *config) {
             break;
         }
     }
-    // An Hx title with no scheme: its own executable has the parameters (Engine/HxKeys).
+    // An Hx title with no scheme: its own executable has the parameters (shiori_hx_keys.h).
     if (!h.cx && !hasHx && !startupArchive.empty()) {
         std::string line;
         const auto hx = shiorikrkr::hxInstallFromGame(root, startupArchive, services.exeName, hostLog, line);
         if (!line.empty()) hostLog("ShioriKrkr: " + line);
         if (hx == shiorikrkr::HxGame::Unreadable) return SHIORIKRKR_ERROR_SCHEME;
-        hasHx = hx == shiorikrkr::HxGame::Installed;
+        hasHx = hx == shiorikrkr::HxGame::Found;
     }
     // NEKO WORKs archives (NEKOPARA): their key comes from their own PNG and Ogg entries.
     if (!h.cx && !hasHx) {

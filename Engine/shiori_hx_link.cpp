@@ -99,18 +99,6 @@ bool hashName(const ttstr &name, std::string &hash) {
     return true;
 }
 
-// HxKeys' result (Engine/HxKeys/src/lib.rs, Keys).
-struct HxGameKeys {
-    uint32_t mask, offset;
-    uint8_t prologOrder[3], oddOrder[6], evenOrder[8], randomType;
-    uint64_t filterKey;
-    uint32_t control[1024];
-    shiorikrkr::HxIndexKey index[2];
-};
-static_assert(sizeof(HxGameKeys) == 4232);
-extern "C" int shiori_hx_game_keys(const char *root, const char *archive, const char *exe, HxGameKeys *keys,
-                                   char *error, size_t capacity);
-
 void decrypt(tjs_uint64 id, tjs_uint64 key, tjs_uint64 offset, tjs_uint8 *buffer, tjs_uint size) {
     const HxState *s = state().get();
     if (!s) return;
@@ -150,29 +138,14 @@ bool hxInstall(const CxScheme &scheme, void (*log)(const std::string &), std::st
 HxGame hxInstallFromGame(const std::string &root, const std::string &archive, const std::string &exe,
                          void (*log)(const std::string &), std::string &line) {
     hxUninstall();
-    auto keys = std::make_unique<HxGameKeys>();
-    char error[256] = "";
-    const int found =
-        shiori_hx_game_keys(root.c_str(), archive.c_str(), exe.c_str(), keys.get(), error, sizeof error);
-    if (found == 0) return HxGame::NotHx;
-    if (found < 0) {
-        line = "no Hx keys from the game's executable: " + std::string(error);
-        return HxGame::Unreadable;
-    }
     auto s = std::make_unique<HxState>();
-    s->cx.mask = keys->mask;
-    s->cx.offset = keys->offset;
-    std::copy(std::begin(keys->prologOrder), std::end(keys->prologOrder), s->cx.prologOrder.begin());
-    std::copy(std::begin(keys->oddOrder), std::end(keys->oddOrder), s->cx.oddBranchOrder.begin());
-    std::copy(std::begin(keys->evenOrder), std::end(keys->evenOrder), s->cx.evenBranchOrder.begin());
-    std::copy(std::begin(keys->control), std::end(keys->control), s->cx.controlBlock.begin());
-    s->hx.randomType = keys->randomType;
-    s->hx.filterKey = keys->filterKey;
-    // Each archive uses one of the two; hxReadIndex tries both.
-    for (const auto &key : keys->index) s->hx.archiveKeys.emplace_back("", key);
+    std::string error;
+    const HxGame found = hxReadGame(root, archive, exe, s->cx, s->hx, error);
+    if (found == HxGame::Unreadable) line = "no Hx keys from the game's executable: " + error;
+    if (found != HxGame::Found) return found;
     line = "Hx keys read from " + exe;
     install(std::move(s), log);
-    return HxGame::Installed;
+    return HxGame::Found;
 }
 
 void hxUninstall() {
